@@ -1,7 +1,62 @@
 <?php
+require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 
 $pageTitle = "Login - Quizora";
+$error = "";
+$email = "";
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $email = trim($_POST['email'] ?? '');
+    $password = $_POST['password'] ?? '';
+
+    // 1. Validate that both fields are provided
+    if ($email === '' || $password === '') {
+        $error = "Please enter both your email and password.";
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $error = "Please enter a valid email address.";
+    } else {
+        try {
+            // 2. Find the user by email using a prepared statement
+            $stmt = $pdo->prepare(
+                "SELECT id, username, email, password, role
+                 FROM users
+                 WHERE email = :email
+                 LIMIT 1"
+            );
+            $stmt->execute([':email' => $email]);
+            $user = $stmt->fetch();
+
+            // 3. Verify the password against the stored hash
+            if ($user && password_verify($password, $user['password'])) {
+                // Start the session if it is not already active
+                if (session_status() === PHP_SESSION_NONE) {
+                    session_start();
+                }
+
+                // Regenerate session ID to help prevent session fixation
+                session_regenerate_id(true);
+
+                // Store user details in the session
+                $_SESSION['user_id'] = (int) $user['id'];
+                $_SESSION['username'] = $user['username'];
+                $_SESSION['role'] = $user['role'];
+
+                // 4. Redirect based on the user's role
+                if ($user['role'] === 'admin') {
+                    redirect('../admin/dashboard.php');
+                } else {
+                    redirect('../user/dashboard.php');
+                }
+            } else {
+                $error = "Invalid email or password.";
+            }
+        } catch (PDOException $e) {
+            error_log("Quizora login failed: " . $e->getMessage());
+            $error = "Something went wrong while logging in. Please try again.";
+        }
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -28,7 +83,12 @@ $pageTitle = "Login - Quizora";
                     <p>Log in to continue your Quizora challenge.</p>
                 </div>
 
-                <!-- Form action will be handled once login logic is added -->
+                <?php if ($error !== ''): ?>
+                    <div class="alert alert-error" role="alert">
+                        <?php echo escape($error); ?>
+                    </div>
+                <?php endif; ?>
+
                 <form class="auth-form" action="" method="POST" autocomplete="off">
                     <div class="form-group">
                         <label for="email">Email</label>
@@ -37,6 +97,7 @@ $pageTitle = "Login - Quizora";
                             id="email"
                             name="email"
                             placeholder="Enter your email address"
+                            value="<?php echo escape($email); ?>"
                             required
                         >
                     </div>
