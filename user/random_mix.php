@@ -13,10 +13,32 @@ $pageTitle = "Random Mix - Quizora";
 $userId = (int) $_SESSION['user_id'];
 $error = "";
 
-// Allow restarting the game session
+// Validate optional category_id query parameter against the database
+$hasCategoryParam = isset($_GET['category_id']);
+$requestedCategoryId = 0;
+$requestedCategoryName = 'All Categories';
+
+if ($hasCategoryParam && (int) $_GET['category_id'] > 0) {
+    $candidateId = (int) $_GET['category_id'];
+    try {
+        $catStmt = $pdo->prepare("SELECT id, name FROM categories WHERE id = :id LIMIT 1");
+        $catStmt->execute([':id' => $candidateId]);
+        $catRow = $catStmt->fetch();
+        if ($catRow) {
+            $requestedCategoryId = (int) $catRow['id'];
+            $requestedCategoryName = $catRow['name'];
+        }
+    } catch (PDOException $e) {
+        error_log("Quizora random mix category lookup failed: " . $e->getMessage());
+    }
+}
+
+$restartQuery = ($requestedCategoryId > 0) ? '?category_id=' . $requestedCategoryId : '';
+
+// Allow restarting the game session (preserving the selected category)
 if (isset($_GET['restart'])) {
     unset($_SESSION['random_mix_game']);
-    redirect('random_mix.php');
+    redirect('random_mix.php' . $restartQuery);
 }
 
 /**
@@ -68,20 +90,29 @@ function formatQuestionType($type)
     return ucwords(str_replace(['_', '-'], ' ', (string) $type));
 }
 
-// Start a new Random Mix game session if one does not exist
-if (!isset($_SESSION['random_mix_game'])) {
+// Start a new Random Mix game session if none exists or if category changed
+$categoryChanged = ($hasCategoryParam && isset($_SESSION['random_mix_game']['category_id'])
+    && (int) $_SESSION['random_mix_game']['category_id'] !== $requestedCategoryId);
+
+if (!isset($_SESSION['random_mix_game']) || $categoryChanged) {
     try {
         // Load all active supported questions (multiple-choice, true/false, or text/guessing with correct_answer)
-        $stmt = $pdo->prepare(
-            "SELECT id, category_id, question_type, correct_answer
-             FROM questions
-             WHERE is_active = :is_active
-               AND (
-                   question_type IN ('multiple_choice', 'true_false')
-                   OR (correct_answer IS NOT NULL AND TRIM(correct_answer) <> '')
-               )"
-        );
-        $stmt->execute([':is_active' => 1]);
+        $sql = "SELECT id, category_id, question_type, correct_answer
+                FROM questions
+                WHERE is_active = :is_active
+                  AND (
+                      question_type IN ('multiple_choice', 'true_false')
+                      OR (correct_answer IS NOT NULL AND TRIM(correct_answer) <> '')
+                  )";
+        $params = [':is_active' => 1];
+
+        if ($requestedCategoryId > 0) {
+            $sql .= " AND category_id = :category_id";
+            $params[':category_id'] = $requestedCategoryId;
+        }
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
         $allQuestions = $stmt->fetchAll();
         shuffle($allQuestions);
 
@@ -129,6 +160,8 @@ if (!isset($_SESSION['random_mix_game'])) {
 
         $_SESSION['random_mix_game'] = [
             'session_id' => $dbSessionId,
+            'category_id' => $requestedCategoryId,
+            'category_name' => $requestedCategoryName,
             'question_ids' => $selectedIds,
             'current_index' => 0,
             'score' => 0,
@@ -144,6 +177,8 @@ if (!isset($_SESSION['random_mix_game'])) {
         $error = "Unable to load quiz questions right now. Please try again later.";
         $_SESSION['random_mix_game'] = [
             'session_id' => null,
+            'category_id' => $requestedCategoryId,
+            'category_name' => $requestedCategoryName,
             'question_ids' => [],
             'current_index' => 0,
             'score' => 0,
@@ -158,6 +193,9 @@ if (!isset($_SESSION['random_mix_game'])) {
 }
 
 $game =& $_SESSION['random_mix_game'];
+$activeCategoryId = (int) ($game['category_id'] ?? 0);
+$activeCategoryName = (string) ($game['category_name'] ?? 'All Categories');
+$restartHref = ($activeCategoryId > 0) ? 'random_mix.php?restart=1&category_id=' . $activeCategoryId : 'random_mix.php?restart=1';
 $totalQuestions = count($game['question_ids']);
 $isFinished = ($totalQuestions > 0 && !empty($game['completed']));
 
@@ -564,7 +602,7 @@ $maxScore = $totalQuestions * 10;
                                 <p class="summary-score"><?php echo $score; ?> / <?php echo $maxScore; ?></p>
                                 <p>You completed all <?php echo $totalQuestions; ?> mixed question<?php echo $totalQuestions === 1 ? '' : 's'; ?>. Your results have been saved to your game history.</p>
                                 <div class="summary-actions">
-                                    <a href="random_mix.php?restart=1" class="btn btn-primary">Play Again</a>
+                                    <a href="<?php echo escape($restartHref); ?>" class="btn btn-primary">Play Again</a>
                                     <a href="history.php" class="btn btn-outline">View History</a>
                                     <a href="play.php" class="btn btn-outline">Choose Another Mode</a>
                                 </div>
@@ -683,7 +721,7 @@ $maxScore = $totalQuestions * 10;
                                 <?php endif; ?>
 
                                 <div class="game-actions">
-                                    <a href="random_mix.php?restart=1" class="btn btn-outline">Restart Mix</a>
+                                    <a href="<?php echo escape($restartHref); ?>" class="btn btn-outline">Restart Mix</a>
 
                                     <?php if (!$answered): ?>
                                         <button type="submit" name="action" value="submit_answer" class="btn btn-primary">
