@@ -14,10 +14,32 @@ $pageTitle = "Time Challenge - Quizora";
 $userId = (int) $_SESSION['user_id'];
 $error = "";
 
-// Allow restarting the game session
+// Validate optional category_id query parameter against the database
+$hasCategoryParam = isset($_GET['category_id']);
+$requestedCategoryId = 0;
+$requestedCategoryName = 'All Categories';
+
+if ($hasCategoryParam && (int) $_GET['category_id'] > 0) {
+    $candidateId = (int) $_GET['category_id'];
+    try {
+        $catStmt = $pdo->prepare("SELECT id, name FROM categories WHERE id = :id LIMIT 1");
+        $catStmt->execute([':id' => $candidateId]);
+        $catRow = $catStmt->fetch();
+        if ($catRow) {
+            $requestedCategoryId = (int) $catRow['id'];
+            $requestedCategoryName = $catRow['name'];
+        }
+    } catch (PDOException $e) {
+        error_log("Quizora time challenge category lookup failed: " . $e->getMessage());
+    }
+}
+
+$restartQuery = ($requestedCategoryId > 0) ? '?category_id=' . $requestedCategoryId : '';
+
+// Allow restarting the game session (preserving the selected category)
 if (isset($_GET['restart'])) {
     unset($_SESSION['time_challenge_game']);
-    redirect('time_challenge.php');
+    redirect('time_challenge.php' . $restartQuery);
 }
 
 /**
@@ -103,20 +125,30 @@ function saveTimeChallengeAnswer(PDO $pdo, int $sessionId, int $questionId, ?int
     return !$alreadySaved;
 }
 
-// Start a new Time Challenge session if one does not exist
-if (!isset($_SESSION['time_challenge_game'])) {
+// Start a new Time Challenge session if none exists or if category changed
+$categoryChanged = ($hasCategoryParam && isset($_SESSION['time_challenge_game']['category_id'])
+    && (int) $_SESSION['time_challenge_game']['category_id'] !== $requestedCategoryId);
+
+if (!isset($_SESSION['time_challenge_game']) || $categoryChanged) {
     try {
-        $stmt = $pdo->prepare(
-            "SELECT id
-             FROM questions
-             WHERE is_active = :is_active
-               AND question_type = :question_type
-             ORDER BY id ASC"
-        );
-        $stmt->execute([
+        $sql = "SELECT id
+                FROM questions
+                WHERE is_active = :is_active
+                  AND question_type = :question_type";
+        $params = [
             ':is_active' => 1,
             ':question_type' => 'multiple_choice',
-        ]);
+        ];
+
+        if ($requestedCategoryId > 0) {
+            $sql .= " AND category_id = :category_id";
+            $params[':category_id'] = $requestedCategoryId;
+        }
+
+        $sql .= " ORDER BY id ASC";
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
         $questionIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
         shuffle($questionIds);
 
@@ -137,6 +169,8 @@ if (!isset($_SESSION['time_challenge_game'])) {
 
         $_SESSION['time_challenge_game'] = [
             'session_id' => $dbSessionId,
+            'category_id' => $requestedCategoryId,
+            'category_name' => $requestedCategoryName,
             'question_ids' => $questionIds,
             'current_index' => 0,
             'score' => 0,
@@ -150,6 +184,8 @@ if (!isset($_SESSION['time_challenge_game'])) {
         $error = "Unable to load quiz questions right now. Please try again later.";
         $_SESSION['time_challenge_game'] = [
             'session_id' => null,
+            'category_id' => $requestedCategoryId,
+            'category_name' => $requestedCategoryName,
             'question_ids' => [],
             'current_index' => 0,
             'score' => 0,
@@ -162,6 +198,9 @@ if (!isset($_SESSION['time_challenge_game'])) {
 }
 
 $game =& $_SESSION['time_challenge_game'];
+$activeCategoryId = (int) ($game['category_id'] ?? 0);
+$activeCategoryName = (string) ($game['category_name'] ?? 'All Categories');
+$restartHref = ($activeCategoryId > 0) ? 'time_challenge.php?restart=1&category_id=' . $activeCategoryId : 'time_challenge.php?restart=1';
 $totalQuestions = count($game['question_ids']);
 $isFinished = ($totalQuestions > 0 && $game['current_index'] >= $totalQuestions);
 
@@ -442,6 +481,7 @@ $maxScore = $totalQuestions * 10;
                     <div class="game-status-bar">
                         <div class="game-meta">
                             <span class="mode-pill">⏱️ Time Challenge</span>
+                            <span class="category-pill"><?php echo escape($activeCategoryName); ?></span>
                             <?php if ($totalQuestions > 0 && !$isFinished): ?>
                                 <span class="timer-pill" id="timerDisplay" aria-live="polite">
                                     <?php echo $remainingSeconds; ?>s
@@ -501,7 +541,7 @@ $maxScore = $totalQuestions * 10;
                                 <p class="summary-score"><?php echo $score; ?> / <?php echo $maxScore; ?></p>
                                 <p>You finished all <?php echo $totalQuestions; ?> question<?php echo $totalQuestions === 1 ? '' : 's'; ?>. Your results have been saved to your game history.</p>
                                 <div class="summary-actions">
-                                    <a href="time_challenge.php?restart=1" class="btn btn-primary">Play Again</a>
+                                    <a href="<?php echo escape($restartHref); ?>" class="btn btn-primary">Play Again</a>
                                     <a href="history.php" class="btn btn-outline">View History</a>
                                     <a href="play.php" class="btn btn-outline">Choose Another Mode</a>
                                 </div>
@@ -588,7 +628,7 @@ $maxScore = $totalQuestions * 10;
                                     </div>
 
                                     <div class="game-actions">
-                                        <a href="time_challenge.php?restart=1" class="btn btn-outline">Restart Challenge</a>
+                                        <a href="<?php echo escape($restartHref); ?>" class="btn btn-outline">Restart Challenge</a>
                                         <button type="submit" class="btn btn-primary" id="submitBtn">
                                             Submit Answer
                                         </button>
