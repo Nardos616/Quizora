@@ -17,7 +17,7 @@ if (isset($_GET['restart'])) {
 }
 
 // Start a new Classic Mode game session if one does not exist
-if (!isset($_SESSION['classic_game'])) {
+if (!isset($_SESSION['classic_game']) || !array_key_exists('session_id', $_SESSION['classic_game'])) {
     try {
         $stmt = $pdo->prepare(
             "SELECT id
@@ -33,11 +33,29 @@ if (!isset($_SESSION['classic_game'])) {
         $questionIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
         shuffle($questionIds);
 
+        $dbSessionId = null;
+
+        // Create a game_sessions record when active questions exist
+        if (!empty($questionIds)) {
+            $sessionStmt = $pdo->prepare(
+                "INSERT INTO game_sessions (user_id, game_mode, score, total_questions, started_at)
+                 VALUES (:user_id, :game_mode, 0, :total_questions, NOW())"
+            );
+            $sessionStmt->execute([
+                ':user_id' => (int) $_SESSION['user_id'],
+                ':game_mode' => 'classic',
+                ':total_questions' => count($questionIds),
+            ]);
+            $dbSessionId = (int) $pdo->lastInsertId();
+        }
+
         $_SESSION['classic_game'] = [
+            'session_id' => $dbSessionId,
             'question_ids' => $questionIds,
             'current_index' => 0,
             'score' => 0,
             'answered' => false,
+            'completed' => false,
             'last_is_correct' => null,
             'last_feedback' => '',
             'last_selected_option_id' => 0,
@@ -46,10 +64,12 @@ if (!isset($_SESSION['classic_game'])) {
         error_log("Quizora classic mode init failed: " . $e->getMessage());
         $error = "Unable to load quiz questions right now. Please try again later.";
         $_SESSION['classic_game'] = [
+            'session_id' => null,
             'question_ids' => [],
             'current_index' => 0,
             'score' => 0,
             'answered' => false,
+            'completed' => false,
             'last_is_correct' => null,
             'last_feedback' => '',
             'last_selected_option_id' => 0,
@@ -72,13 +92,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$isFinished) {
             $game['last_is_correct'] = null;
             $game['last_feedback'] = '';
             $game['last_selected_option_id'] = 0;
+
+            // Mark the game session as completed once all questions are done
+            if ($game['current_index'] >= $totalQuestions && !empty($game['session_id']) && empty($game['completed'])) {
+                try {
+                    $pdo->beginTransaction();
+
+                    $sumStmt = $pdo->prepare(
+                        "SELECT COALESCE(SUM(points_earned), 0) AS total_score
+                         FROM session_answers
+                         WHERE session_id = :session_id"
+                    );
+                    $sumStmt->execute([':session_id' => (int) $game['session_id']]);
+                    $finalScore = (int) $sumStmt->fetchColumn();
+
+                    $updateSessionStmt = $pdo->prepare(
+                        "UPDATE game_sessions
+                         SET score = :score,
+                             total_questions = :total_questions,
+                             completed_at = NOW()
+                         WHERE id = :session_id
+                           AND user_id = :user_id
+                           AND completed_at IS NULL"
+                    );
+                    $updateSessionStmt->execute([
+                        ':score' => $finalScore,
+                        ':total_questions' => $totalQuestions,
+                        ':session_id' => (int) $game['session_id'],
+                        ':user_id' => (int) $_SESSION['user_id'],
+                    ]);
+
+                    $pdo->commit();
+
+                    $game['score'] = $finalScore;
+                    $game['completed'] = true;
+                } catch (PDOException $e) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    error_log("Quizora classic session completion failed: " . $e->getMessage());
+                    $error = "Unable to save your final game results. Please try again.";
+                }
+            }
         }
-        redirect('classic.php');
+        if ($error === '') {
+            redirect('classic.php');
+        }
     }
 
     if ($action === 'submit_answer' && !$game['answered']) {
         $selectedOptionId = isset($_POST['selected_option_id']) ? (int) $_POST['selected_option_id'] : 0;
         $currentQuestionId = $game['question_ids'][$game['current_index']];
+        $dbSessionId = (int) ($game['session_id'] ?? 0);
 
         if ($selectedOptionId <= 0) {
             $error = "Please select an answer before submitting.";
@@ -101,11 +166,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$isFinished) {
                 if (!$selectedOption) {
                     $error = "Invalid answer selection. Please choose one of the available options.";
                 } else {
+                    $answerIsCorrect = ((int) $selectedOption['is_correct'] === 1) ? 1 : 0;
+                    $pointsEarned = $answerIsCorrect ? 10 : 0;
+
+                    // Save the answer inside a transaction and prevent duplicate records
+                    $pdo->beginTransaction();
+
+                    $dupStmt = $pdo->prepare(
+                        "SELECT id
+                         FROM session_answers
+                         WHERE session_id = :session_id
+                           AND question_id = :question_id
+                         LIMIT 1"
+                    );
+                    $dupStmt->execute([
+                        ':session_id' => $dbSessionId,
+                        ':question_id' => $currentQuestionId,
+                    ]);
+                    $alreadySaved = $dupStmt->fetch();
+
+                    if (!$alreadySaved && $dbSessionId > 0) {
+                        $insertAnswerStmt = $pdo->prepare(
+                            "INSERT INTO session_answers (session_id, question_id, selected_option_id, is_correct, points_earned)
+                             VALUES (:session_id, :question_id, :selected_option_id, :is_correct, :points_earned)"
+                        );
+                        $insertAnswerStmt->execute([
+                            ':session_id' => $dbSessionId,
+                            ':question_id' => $currentQuestionId,
+                            ':selected_option_id' => $selectedOptionId,
+                            ':is_correct' => $answerIsCorrect,
+                            ':points_earned' => $pointsEarned,
+                        ]);
+                    }
+
+                    $pdo->commit();
+
                     $game['answered'] = true;
                     $game['last_selected_option_id'] = $selectedOptionId;
 
-                    if ((int) $selectedOption['is_correct'] === 1) {
-                        $game['score'] += 10;
+                    if (!$alreadySaved) {
+                        $game['score'] += $pointsEarned;
+                    }
+
+                    if ($answerIsCorrect === 1) {
                         $game['last_is_correct'] = true;
                         $game['last_feedback'] = "Correct! You earned 10 points.";
                     } else {
@@ -117,7 +220,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$isFinished) {
                     redirect('classic.php');
                 }
             } catch (PDOException $e) {
-                error_log("Quizora classic answer check failed: " . $e->getMessage());
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                error_log("Quizora classic answer save failed: " . $e->getMessage());
                 $error = "Something went wrong while checking your answer. Please try again.";
             }
         }
