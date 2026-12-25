@@ -10,26 +10,58 @@ if (!isLoggedIn()) {
 $pageTitle = "Classic Mode - Quizora";
 $error = "";
 
-// Allow restarting the game session
-if (isset($_GET['restart'])) {
-    unset($_SESSION['classic_game']);
-    redirect('classic.php');
+// Validate optional category_id query parameter against the database
+$hasCategoryParam = isset($_GET['category_id']);
+$requestedCategoryId = 0;
+$requestedCategoryName = 'All Categories';
+
+if ($hasCategoryParam && (int) $_GET['category_id'] > 0) {
+    $candidateId = (int) $_GET['category_id'];
+    try {
+        $catStmt = $pdo->prepare("SELECT id, name FROM categories WHERE id = :id LIMIT 1");
+        $catStmt->execute([':id' => $candidateId]);
+        $catRow = $catStmt->fetch();
+        if ($catRow) {
+            $requestedCategoryId = (int) $catRow['id'];
+            $requestedCategoryName = $catRow['name'];
+        }
+    } catch (PDOException $e) {
+        error_log("Quizora classic category lookup failed: " . $e->getMessage());
+    }
 }
 
-// Start a new Classic Mode game session if one does not exist
-if (!isset($_SESSION['classic_game']) || !array_key_exists('session_id', $_SESSION['classic_game'])) {
+$restartQuery = ($requestedCategoryId > 0) ? '?category_id=' . $requestedCategoryId : '';
+
+// Allow restarting the game session (preserving the selected category)
+if (isset($_GET['restart'])) {
+    unset($_SESSION['classic_game']);
+    redirect('classic.php' . $restartQuery);
+}
+
+// Start a new session if none exists or if the user switched categories
+$categoryChanged = ($hasCategoryParam && isset($_SESSION['classic_game']['category_id'])
+    && (int) $_SESSION['classic_game']['category_id'] !== $requestedCategoryId);
+
+if (!isset($_SESSION['classic_game']) || !array_key_exists('session_id', $_SESSION['classic_game']) || $categoryChanged) {
     try {
-        $stmt = $pdo->prepare(
-            "SELECT id
-             FROM questions
-             WHERE is_active = :is_active
-               AND question_type = :question_type
-             ORDER BY id ASC"
-        );
-        $stmt->execute([
+        $sql = "SELECT id
+                FROM questions
+                WHERE is_active = :is_active
+                  AND question_type = :question_type";
+        $params = [
             ':is_active' => 1,
             ':question_type' => 'multiple_choice',
-        ]);
+        ];
+
+        if ($requestedCategoryId > 0) {
+            $sql .= " AND category_id = :category_id";
+            $params[':category_id'] = $requestedCategoryId;
+        }
+
+        $sql .= " ORDER BY id ASC";
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
         $questionIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
         shuffle($questionIds);
 
@@ -51,6 +83,8 @@ if (!isset($_SESSION['classic_game']) || !array_key_exists('session_id', $_SESSI
 
         $_SESSION['classic_game'] = [
             'session_id' => $dbSessionId,
+            'category_id' => $requestedCategoryId,
+            'category_name' => $requestedCategoryName,
             'question_ids' => $questionIds,
             'current_index' => 0,
             'score' => 0,
@@ -65,6 +99,8 @@ if (!isset($_SESSION['classic_game']) || !array_key_exists('session_id', $_SESSI
         $error = "Unable to load quiz questions right now. Please try again later.";
         $_SESSION['classic_game'] = [
             'session_id' => null,
+            'category_id' => $requestedCategoryId,
+            'category_name' => $requestedCategoryName,
             'question_ids' => [],
             'current_index' => 0,
             'score' => 0,
@@ -78,6 +114,9 @@ if (!isset($_SESSION['classic_game']) || !array_key_exists('session_id', $_SESSI
 }
 
 $game =& $_SESSION['classic_game'];
+$activeCategoryId = (int) ($game['category_id'] ?? 0);
+$activeCategoryName = (string) ($game['category_name'] ?? 'All Categories');
+$restartHref = ($activeCategoryId > 0) ? 'classic.php?restart=1&category_id=' . $activeCategoryId : 'classic.php?restart=1';
 $totalQuestions = count($game['question_ids']);
 $isFinished = ($totalQuestions > 0 && $game['current_index'] >= $totalQuestions);
 
@@ -353,6 +392,7 @@ $maxScore = $totalQuestions * 10;
                     <div class="game-status-bar">
                         <div class="game-meta">
                             <span class="mode-pill">🎯 Classic Mode</span>
+                            <span class="category-pill"><?php echo escape($activeCategoryName); ?></span>
                         </div>
                         <div class="game-stats">
                             <?php if ($totalQuestions > 0 && !$isFinished): ?>
@@ -393,7 +433,7 @@ $maxScore = $totalQuestions * 10;
                                 <p class="summary-score"><?php echo $score; ?> / <?php echo $maxScore; ?></p>
                                 <p>You answered all <?php echo $totalQuestions; ?> available question<?php echo $totalQuestions === 1 ? '' : 's'; ?> in Classic Mode.</p>
                                 <div class="summary-actions">
-                                    <a href="classic.php?restart=1" class="btn btn-primary">Play Again</a>
+                                    <a href="<?php echo escape($restartHref); ?>" class="btn btn-primary">Play Again</a>
                                     <a href="play.php" class="btn btn-outline">Choose Another Mode</a>
                                 </div>
                             </div>
@@ -476,7 +516,7 @@ $maxScore = $totalQuestions * 10;
                                     </div>
 
                                     <div class="game-actions">
-                                        <a href="classic.php?restart=1" class="btn btn-outline">Restart Quiz</a>
+                                        <a href="<?php echo escape($restartHref); ?>" class="btn btn-outline">Restart Quiz</a>
 
                                         <?php if (!$answered): ?>
                                             <button type="submit" name="action" value="submit_answer" class="btn btn-primary">
