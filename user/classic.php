@@ -7,93 +7,173 @@ if (!isLoggedIn()) {
     redirect('../auth/login.php');
 }
 
-// Initialize the Classic Mode score in the session
-if (!isset($_SESSION['classic_score'])) {
-    $_SESSION['classic_score'] = 0;
-}
-
 $pageTitle = "Classic Mode - Quizora";
-$question = null;
-$options = [];
 $error = "";
-$feedback = "";
-$isCorrect = null;
-$selectedOptionId = 0;
 
-try {
-    // Load one active multiple-choice question
-    $questionStmt = $pdo->prepare(
-        "SELECT id, question_text, difficulty, image_path
-         FROM questions
-         WHERE is_active = :is_active
-           AND question_type = :question_type
-         ORDER BY id ASC
-         LIMIT 1"
-    );
-    $questionStmt->execute([
-        ':is_active' => 1,
-        ':question_type' => 'multiple_choice',
-    ]);
-    $question = $questionStmt->fetch();
-
-    // Load up to four answer options for the question
-    if ($question) {
-        $optionsStmt = $pdo->prepare(
-            "SELECT id, option_text
-             FROM question_options
-             WHERE question_id = :question_id
-             ORDER BY id ASC
-             LIMIT 4"
-        );
-        $optionsStmt->execute([':question_id' => $question['id']]);
-        $options = $optionsStmt->fetchAll();
-    }
-} catch (PDOException $e) {
-    error_log("Quizora classic mode load failed: " . $e->getMessage());
-    $error = "Unable to load a question right now. Please try again later.";
+// Allow restarting the game session
+if (isset($_GET['restart'])) {
+    unset($_SESSION['classic_game']);
+    redirect('classic.php');
 }
 
-// Handle answer submission and check the database on the server
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && $question) {
-    $selectedOptionId = isset($_POST['selected_option_id']) ? (int) $_POST['selected_option_id'] : 0;
+// Start a new Classic Mode game session if one does not exist
+if (!isset($_SESSION['classic_game'])) {
+    try {
+        $stmt = $pdo->prepare(
+            "SELECT id
+             FROM questions
+             WHERE is_active = :is_active
+               AND question_type = :question_type
+             ORDER BY id ASC"
+        );
+        $stmt->execute([
+            ':is_active' => 1,
+            ':question_type' => 'multiple_choice',
+        ]);
+        $questionIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        shuffle($questionIds);
 
-    if ($selectedOptionId <= 0) {
-        $error = "Please select an answer before submitting.";
-    } else {
-        try {
-            // Verify option ID belongs to this question and fetch is_correct from DB
-            $checkStmt = $pdo->prepare(
-                "SELECT id, is_correct
-                 FROM question_options
-                 WHERE id = :option_id
-                   AND question_id = :question_id
-                 LIMIT 1"
-            );
-            $checkStmt->execute([
-                ':option_id' => $selectedOptionId,
-                ':question_id' => $question['id'],
-            ]);
-            $selectedOption = $checkStmt->fetch();
+        $_SESSION['classic_game'] = [
+            'question_ids' => $questionIds,
+            'current_index' => 0,
+            'score' => 0,
+            'answered' => false,
+            'last_is_correct' => null,
+            'last_feedback' => '',
+            'last_selected_option_id' => 0,
+        ];
+    } catch (PDOException $e) {
+        error_log("Quizora classic mode init failed: " . $e->getMessage());
+        $error = "Unable to load quiz questions right now. Please try again later.";
+        $_SESSION['classic_game'] = [
+            'question_ids' => [],
+            'current_index' => 0,
+            'score' => 0,
+            'answered' => false,
+            'last_is_correct' => null,
+            'last_feedback' => '',
+            'last_selected_option_id' => 0,
+        ];
+    }
+}
 
-            if (!$selectedOption) {
-                $error = "Invalid answer selection. Please choose one of the available options.";
-            } elseif ((int) $selectedOption['is_correct'] === 1) {
-                $isCorrect = true;
-                $_SESSION['classic_score'] += 10;
-                $feedback = "Correct! You earned 10 points.";
-            } else {
-                $isCorrect = false;
-                $feedback = "Incorrect. Better luck on the next question!";
+$game =& $_SESSION['classic_game'];
+$totalQuestions = count($game['question_ids']);
+$isFinished = ($totalQuestions > 0 && $game['current_index'] >= $totalQuestions);
+
+// Handle form submissions
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$isFinished) {
+    $action = $_POST['action'] ?? 'submit_answer';
+
+    if ($action === 'next_question') {
+        if ($game['answered']) {
+            $game['current_index']++;
+            $game['answered'] = false;
+            $game['last_is_correct'] = null;
+            $game['last_feedback'] = '';
+            $game['last_selected_option_id'] = 0;
+        }
+        redirect('classic.php');
+    }
+
+    if ($action === 'submit_answer' && !$game['answered']) {
+        $selectedOptionId = isset($_POST['selected_option_id']) ? (int) $_POST['selected_option_id'] : 0;
+        $currentQuestionId = $game['question_ids'][$game['current_index']];
+
+        if ($selectedOptionId <= 0) {
+            $error = "Please select an answer before submitting.";
+        } else {
+            try {
+                // Verify option ID belongs to this question and fetch is_correct from DB
+                $checkStmt = $pdo->prepare(
+                    "SELECT id, is_correct
+                     FROM question_options
+                     WHERE id = :option_id
+                       AND question_id = :question_id
+                     LIMIT 1"
+                );
+                $checkStmt->execute([
+                    ':option_id' => $selectedOptionId,
+                    ':question_id' => $currentQuestionId,
+                ]);
+                $selectedOption = $checkStmt->fetch();
+
+                if (!$selectedOption) {
+                    $error = "Invalid answer selection. Please choose one of the available options.";
+                } else {
+                    $game['answered'] = true;
+                    $game['last_selected_option_id'] = $selectedOptionId;
+
+                    if ((int) $selectedOption['is_correct'] === 1) {
+                        $game['score'] += 10;
+                        $game['last_is_correct'] = true;
+                        $game['last_feedback'] = "Correct! You earned 10 points.";
+                    } else {
+                        $game['last_is_correct'] = false;
+                        $game['last_feedback'] = "Incorrect. Better luck on the next question!";
+                    }
+
+                    // Redirect to prevent duplicate form submission on refresh
+                    redirect('classic.php');
+                }
+            } catch (PDOException $e) {
+                error_log("Quizora classic answer check failed: " . $e->getMessage());
+                $error = "Something went wrong while checking your answer. Please try again.";
             }
-        } catch (PDOException $e) {
-            error_log("Quizora classic answer check failed: " . $e->getMessage());
-            $error = "Something went wrong while checking your answer. Please try again.";
         }
     }
 }
 
-$score = (int) $_SESSION['classic_score'];
+$score = (int) $game['score'];
+$currentIndex = (int) $game['current_index'];
+$answered = (bool) $game['answered'];
+$isCorrect = $game['last_is_correct'];
+$feedback = (string) $game['last_feedback'];
+$selectedOptionId = (int) $game['last_selected_option_id'];
+$isLastQuestion = ($totalQuestions > 0 && ($currentIndex + 1) === $totalQuestions);
+$displayQuestionNumber = min($currentIndex + 1, $totalQuestions);
+$progressPercent = $totalQuestions > 0 ? round(($currentIndex / $totalQuestions) * 100) : 0;
+
+// Load current question and up to four options
+$question = null;
+$options = [];
+
+if ($totalQuestions > 0 && !$isFinished) {
+    $currentQuestionId = $game['question_ids'][$currentIndex];
+
+    try {
+        $questionStmt = $pdo->prepare(
+            "SELECT id, question_text, difficulty, image_path
+             FROM questions
+             WHERE id = :id
+               AND is_active = :is_active
+             LIMIT 1"
+        );
+        $questionStmt->execute([
+            ':id' => $currentQuestionId,
+            ':is_active' => 1,
+        ]);
+        $question = $questionStmt->fetch();
+
+        if ($question) {
+            $optionsStmt = $pdo->prepare(
+                "SELECT id, option_text
+                 FROM question_options
+                 WHERE question_id = :question_id
+                 ORDER BY id ASC
+                 LIMIT 4"
+            );
+            $optionsStmt->execute([':question_id' => $question['id']]);
+            $options = $optionsStmt->fetchAll();
+        }
+    } catch (PDOException $e) {
+        error_log("Quizora classic question load failed: " . $e->getMessage());
+        $error = "Unable to load this question right now. Please try again later.";
+    }
+}
+
 $optionLetters = ['A', 'B', 'C', 'D'];
+$maxScore = $totalQuestions * 10;
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -169,31 +249,64 @@ $optionLetters = ['A', 'B', 'C', 'D'];
                             <span class="mode-pill">🎯 Classic Mode</span>
                         </div>
                         <div class="game-stats">
+                            <?php if ($totalQuestions > 0 && !$isFinished): ?>
+                                <span class="game-stat-item">
+                                    Question <strong><?php echo $displayQuestionNumber; ?></strong> of <strong><?php echo $totalQuestions; ?></strong>
+                                </span>
+                            <?php endif; ?>
                             <span class="game-stat-item">
                                 Score: <strong class="score-value"><?php echo $score; ?></strong>
                             </span>
-                            <a href="play.php" class="btn btn-outline">Back to Games</a>
                         </div>
                     </div>
 
-                    <?php if ($error !== '' && !$question): ?>
-                        <section class="question-card">
-                            <div class="game-alert" role="alert">
-                                <?php echo escape($error); ?>
-                            </div>
-                        </section>
-                    <?php elseif (!$question): ?>
+                    <?php if ($totalQuestions > 0 && !$isFinished): ?>
+                        <div class="progress-track" aria-label="Quiz progress">
+                            <div class="progress-fill" style="width: <?php echo $progressPercent; ?>%;"></div>
+                        </div>
+                    <?php endif; ?>
+
+                    <?php if ($totalQuestions === 0): ?>
                         <section class="question-card">
                             <div class="empty-state">
                                 <div class="empty-state-icon">📭</div>
                                 <h3>No questions available right now</h3>
                                 <p>There are no active multiple-choice questions in the database yet.</p>
+                                <div class="summary-actions">
+                                    <a href="play.php" class="btn btn-primary">Back to Play Games</a>
+                                    <a href="dashboard.php" class="btn btn-outline">Dashboard</a>
+                                </div>
                             </div>
                         </section>
+
+                    <?php elseif ($isFinished): ?>
+                        <section class="question-card">
+                            <div class="empty-state">
+                                <div class="empty-state-icon">🎉</div>
+                                <h3>Game Complete!</h3>
+                                <p class="summary-score"><?php echo $score; ?> / <?php echo $maxScore; ?></p>
+                                <p>You answered all <?php echo $totalQuestions; ?> available question<?php echo $totalQuestions === 1 ? '' : 's'; ?> in Classic Mode.</p>
+                                <div class="summary-actions">
+                                    <a href="classic.php?restart=1" class="btn btn-primary">Play Again</a>
+                                    <a href="play.php" class="btn btn-outline">Choose Another Mode</a>
+                                </div>
+                            </div>
+                        </section>
+
+                    <?php elseif (!$question): ?>
+                        <section class="question-card">
+                            <div class="game-alert" role="alert">
+                                <?php echo escape($error !== '' ? $error : 'This question is no longer available.'); ?>
+                            </div>
+                            <div class="game-actions">
+                                <a href="classic.php?restart=1" class="btn btn-primary">Restart Quiz</a>
+                            </div>
+                        </section>
+
                     <?php else: ?>
                         <section class="question-card">
                             <div class="question-header">
-                                <span class="game-stat-item">Question</span>
+                                <span class="game-stat-item">Question <?php echo $displayQuestionNumber; ?> of <?php echo $totalQuestions; ?></span>
                                 <?php
                                 $difficulty = strtolower($question['difficulty'] ?? 'medium');
                                 $difficultyClass = in_array($difficulty, ['easy', 'medium', 'hard'], true)
@@ -246,7 +359,7 @@ $optionLetters = ['A', 'B', 'C', 'D'];
                                                     value="<?php echo $optionId; ?>"
                                                     class="option-input"
                                                     <?php echo ($selectedOptionId === $optionId) ? 'checked' : ''; ?>
-                                                    required
+                                                    <?php echo $answered ? 'disabled' : 'required'; ?>
                                                 >
                                                 <label for="<?php echo escape($inputId); ?>" class="option-label">
                                                     <span class="option-letter"><?php echo escape($letter); ?></span>
@@ -257,8 +370,17 @@ $optionLetters = ['A', 'B', 'C', 'D'];
                                     </div>
 
                                     <div class="game-actions">
-                                        <a href="play.php" class="btn btn-outline">Back to Games</a>
-                                        <button type="submit" class="btn btn-primary">Submit Answer</button>
+                                        <a href="classic.php?restart=1" class="btn btn-outline">Restart Quiz</a>
+
+                                        <?php if (!$answered): ?>
+                                            <button type="submit" name="action" value="submit_answer" class="btn btn-primary">
+                                                Submit Answer
+                                            </button>
+                                        <?php else: ?>
+                                            <button type="submit" name="action" value="next_question" class="btn btn-primary">
+                                                <?php echo $isLastQuestion ? 'Finish Quiz' : 'Next Question'; ?> &rarr;
+                                            </button>
+                                        <?php endif; ?>
                                     </div>
                                 </form>
                             <?php endif; ?>
