@@ -13,25 +13,29 @@ $gameModes = [
         "title" => "Classic Mode",
         "icon" => "🎯",
         "class" => "mode-classic",
-        "description" => "Answer questions at your own pace."
+        "description" => "Answer questions at your own pace.",
+        "href" => "classic.php"
     ],
     [
         "title" => "Time Challenge",
         "icon" => "⏱️",
         "class" => "mode-time",
-        "description" => "Answer as many questions as possible before time runs out."
+        "description" => "Answer as many questions as possible before time runs out.",
+        "href" => "time_challenge.php"
     ],
     [
         "title" => "Survival Mode",
         "icon" => "🔥",
         "class" => "mode-survival",
-        "description" => "Keep answering correctly to continue."
+        "description" => "Keep answering correctly to continue.",
+        "href" => "survival.php"
     ],
     [
         "title" => "Random Mix",
         "icon" => "🎲",
         "class" => "mode-random",
-        "description" => "Get a surprise combination of question types and categories."
+        "description" => "Get a surprise combination of question types and categories.",
+        "href" => "random_mix.php"
     ]
 ];
 ?>
@@ -114,8 +118,7 @@ $gameModes = [
                                 <div class="dash-mode-icon"><?php echo $mode['icon']; ?></div>
                                 <h3><?php echo escape($mode['title']); ?></h3>
                                 <p><?php echo escape($mode['description']); ?></p>
-                                <!-- Gameplay links will be added once game logic is implemented -->
-                                <a href="#" class="btn btn-primary btn-mode">Play Now</a>
+                                <a href="<?php echo escape($mode['href']); ?>" class="btn btn-primary btn-mode">Play Now</a>
                             </article>
                         <?php endforeach; ?>
                     </div>
