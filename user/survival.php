@@ -13,10 +13,32 @@ $pageTitle = "Survival Mode - Quizora";
 $userId = (int) $_SESSION['user_id'];
 $error = "";
 
-// Allow restarting the game session
+// Validate optional category_id query parameter against the database
+$hasCategoryParam = isset($_GET['category_id']);
+$requestedCategoryId = 0;
+$requestedCategoryName = 'All Categories';
+
+if ($hasCategoryParam && (int) $_GET['category_id'] > 0) {
+    $candidateId = (int) $_GET['category_id'];
+    try {
+        $catStmt = $pdo->prepare("SELECT id, name FROM categories WHERE id = :id LIMIT 1");
+        $catStmt->execute([':id' => $candidateId]);
+        $catRow = $catStmt->fetch();
+        if ($catRow) {
+            $requestedCategoryId = (int) $catRow['id'];
+            $requestedCategoryName = $catRow['name'];
+        }
+    } catch (PDOException $e) {
+        error_log("Quizora survival category lookup failed: " . $e->getMessage());
+    }
+}
+
+$restartQuery = ($requestedCategoryId > 0) ? '?category_id=' . $requestedCategoryId : '';
+
+// Allow restarting the game session (preserving the selected category)
 if (isset($_GET['restart'])) {
     unset($_SESSION['survival_game']);
-    redirect('survival.php');
+    redirect('survival.php' . $restartQuery);
 }
 
 /**
@@ -60,20 +82,30 @@ function completeSurvivalSession(PDO $pdo, array &$game, int $userId, int $total
     $game['completed'] = true;
 }
 
-// Start a new Survival Mode game session if one does not exist
-if (!isset($_SESSION['survival_game'])) {
+// Start a new Survival Mode game session if none exists or if category changed
+$categoryChanged = ($hasCategoryParam && isset($_SESSION['survival_game']['category_id'])
+    && (int) $_SESSION['survival_game']['category_id'] !== $requestedCategoryId);
+
+if (!isset($_SESSION['survival_game']) || $categoryChanged) {
     try {
-        $stmt = $pdo->prepare(
-            "SELECT id
-             FROM questions
-             WHERE is_active = :is_active
-               AND question_type = :question_type
-             ORDER BY id ASC"
-        );
-        $stmt->execute([
+        $sql = "SELECT id
+                FROM questions
+                WHERE is_active = :is_active
+                  AND question_type = :question_type";
+        $params = [
             ':is_active' => 1,
             ':question_type' => 'multiple_choice',
-        ]);
+        ];
+
+        if ($requestedCategoryId > 0) {
+            $sql .= " AND category_id = :category_id";
+            $params[':category_id'] = $requestedCategoryId;
+        }
+
+        $sql .= " ORDER BY id ASC";
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
         $questionIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
         shuffle($questionIds);
 
@@ -94,6 +126,8 @@ if (!isset($_SESSION['survival_game'])) {
 
         $_SESSION['survival_game'] = [
             'session_id' => $dbSessionId,
+            'category_id' => $requestedCategoryId,
+            'category_name' => $requestedCategoryName,
             'question_ids' => $questionIds,
             'current_index' => 0,
             'score' => 0,
@@ -110,6 +144,8 @@ if (!isset($_SESSION['survival_game'])) {
         $error = "Unable to load quiz questions right now. Please try again later.";
         $_SESSION['survival_game'] = [
             'session_id' => null,
+            'category_id' => $requestedCategoryId,
+            'category_name' => $requestedCategoryName,
             'question_ids' => [],
             'current_index' => 0,
             'score' => 0,
@@ -125,6 +161,9 @@ if (!isset($_SESSION['survival_game'])) {
 }
 
 $game =& $_SESSION['survival_game'];
+$activeCategoryId = (int) ($game['category_id'] ?? 0);
+$activeCategoryName = (string) ($game['category_name'] ?? 'All Categories');
+$restartHref = ($activeCategoryId > 0) ? 'survival.php?restart=1&category_id=' . $activeCategoryId : 'survival.php?restart=1';
 $totalQuestions = count($game['question_ids']);
 $isFinished = ($totalQuestions > 0 && !empty($game['completed']));
 
@@ -409,6 +448,7 @@ $maxScore = $totalQuestions * 10;
                     <div class="game-status-bar">
                         <div class="game-meta">
                             <span class="survival-pill">🔥 Survival Mode</span>
+                            <span class="category-pill"><?php echo escape($activeCategoryName); ?></span>
                             <span class="lives-pill" aria-label="<?php echo $lives; ?> lives remaining">
                                 <?php
                                 for ($i = 0; $i < STARTING_LIVES; $i++) {
@@ -463,7 +503,7 @@ $maxScore = $totalQuestions * 10;
                                     <p>Amazing! You cleared all <?php echo $totalQuestions; ?> question<?php echo $totalQuestions === 1 ? '' : 's'; ?> with <?php echo $lives; ?> live<?php echo $lives === 1 ? '' : 's'; ?> remaining.</p>
                                 <?php endif; ?>
                                 <div class="summary-actions">
-                                    <a href="survival.php?restart=1" class="btn btn-primary">Play Again</a>
+                                    <a href="<?php echo escape($restartHref); ?>" class="btn btn-primary">Play Again</a>
                                     <a href="history.php" class="btn btn-outline">View History</a>
                                     <a href="play.php" class="btn btn-outline">Choose Another Mode</a>
                                 </div>
@@ -547,7 +587,7 @@ $maxScore = $totalQuestions * 10;
                                     </div>
 
                                     <div class="game-actions">
-                                        <a href="survival.php?restart=1" class="btn btn-outline">Restart Game</a>
+                                        <a href="<?php echo escape($restartHref); ?>" class="btn btn-outline">Restart Game</a>
 
                                         <?php if (!$answered): ?>
                                             <button type="submit" name="action" value="submit_answer" class="btn btn-primary">
