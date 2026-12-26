@@ -33,9 +33,21 @@ if ($hasCategoryParam && (int) $_GET['category_id'] > 0) {
     }
 }
 
-$restartQuery = ($requestedCategoryId > 0) ? '?category_id=' . $requestedCategoryId : '';
+$allowedDifficulties = ['easy', 'medium', 'hard'];
+$hasDifficultyParam = isset($_GET['difficulty']);
+$rawDifficulty = strtolower(trim($_GET['difficulty'] ?? ''));
+$requestedDifficulty = in_array($rawDifficulty, $allowedDifficulties, true) ? $rawDifficulty : '';
 
-// Allow restarting the game session (preserving the selected category)
+$restartParams = [];
+if ($requestedCategoryId > 0) {
+    $restartParams['category_id'] = $requestedCategoryId;
+}
+if ($requestedDifficulty !== '') {
+    $restartParams['difficulty'] = $requestedDifficulty;
+}
+$restartQuery = !empty($restartParams) ? '?' . http_build_query($restartParams) : '';
+
+// Allow restarting the game session (preserving selected filters)
 if (isset($_GET['restart'])) {
     unset($_SESSION['random_mix_game']);
     redirect('random_mix.php' . $restartQuery);
@@ -90,11 +102,13 @@ function formatQuestionType($type)
     return ucwords(str_replace(['_', '-'], ' ', (string) $type));
 }
 
-// Start a new Random Mix game session if none exists or if category changed
+// Start a new Random Mix session if none exists or if category/difficulty changed
 $categoryChanged = ($hasCategoryParam && isset($_SESSION['random_mix_game']['category_id'])
     && (int) $_SESSION['random_mix_game']['category_id'] !== $requestedCategoryId);
+$difficultyChanged = ($hasDifficultyParam && isset($_SESSION['random_mix_game']['difficulty'])
+    && (string) $_SESSION['random_mix_game']['difficulty'] !== $requestedDifficulty);
 
-if (!isset($_SESSION['random_mix_game']) || $categoryChanged) {
+if (!isset($_SESSION['random_mix_game']) || $categoryChanged || $difficultyChanged) {
     try {
         // Load all active supported questions (multiple-choice, true/false, or text/guessing with correct_answer)
         $sql = "SELECT id, category_id, question_type, correct_answer
@@ -109,6 +123,11 @@ if (!isset($_SESSION['random_mix_game']) || $categoryChanged) {
         if ($requestedCategoryId > 0) {
             $sql .= " AND category_id = :category_id";
             $params[':category_id'] = $requestedCategoryId;
+        }
+
+        if ($requestedDifficulty !== '') {
+            $sql .= " AND difficulty = :difficulty";
+            $params[':difficulty'] = $requestedDifficulty;
         }
 
         $stmt = $pdo->prepare($sql);
@@ -162,6 +181,7 @@ if (!isset($_SESSION['random_mix_game']) || $categoryChanged) {
             'session_id' => $dbSessionId,
             'category_id' => $requestedCategoryId,
             'category_name' => $requestedCategoryName,
+            'difficulty' => $requestedDifficulty,
             'question_ids' => $selectedIds,
             'current_index' => 0,
             'score' => 0,
@@ -179,6 +199,7 @@ if (!isset($_SESSION['random_mix_game']) || $categoryChanged) {
             'session_id' => null,
             'category_id' => $requestedCategoryId,
             'category_name' => $requestedCategoryName,
+            'difficulty' => $requestedDifficulty,
             'question_ids' => [],
             'current_index' => 0,
             'score' => 0,
@@ -195,7 +216,16 @@ if (!isset($_SESSION['random_mix_game']) || $categoryChanged) {
 $game =& $_SESSION['random_mix_game'];
 $activeCategoryId = (int) ($game['category_id'] ?? 0);
 $activeCategoryName = (string) ($game['category_name'] ?? 'All Categories');
-$restartHref = ($activeCategoryId > 0) ? 'random_mix.php?restart=1&category_id=' . $activeCategoryId : 'random_mix.php?restart=1';
+$activeDifficulty = (string) ($game['difficulty'] ?? '');
+$activeDifficultyLabel = ($activeDifficulty !== '') ? ucfirst($activeDifficulty) : 'All Difficulties';
+$restartLinkParams = ['restart' => 1];
+if ($activeCategoryId > 0) {
+    $restartLinkParams['category_id'] = $activeCategoryId;
+}
+if ($activeDifficulty !== '') {
+    $restartLinkParams['difficulty'] = $activeDifficulty;
+}
+$restartHref = 'random_mix.php?' . http_build_query($restartLinkParams);
 $totalQuestions = count($game['question_ids']);
 $isFinished = ($totalQuestions > 0 && !empty($game['completed']));
 
@@ -559,6 +589,9 @@ $maxScore = $totalQuestions * 10;
                     <div class="game-status-bar">
                         <div class="game-meta">
                             <span class="mix-pill">🎲 Random Mix</span>
+                            <?php if ($activeDifficulty !== ''): ?>
+                                <span class="difficulty-badge difficulty-<?php echo escape($activeDifficulty); ?>"><?php echo escape($activeDifficultyLabel); ?></span>
+                            <?php endif; ?>
                             <?php if ($question && !empty($question['category_name'])): ?>
                                 <span class="category-pill"><?php echo escape($question['category_name']); ?></span>
                             <?php endif; ?>
