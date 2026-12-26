@@ -453,8 +453,9 @@ if ($editId > 0) {
 }
 
 // ==========================================
-// Search & Filter Parameters
+// Search, Filter & Pagination Parameters
 // ==========================================
+$perPage = 10;
 $search = trim($_GET['search'] ?? '');
 $filterCategory = isset($_GET['category']) ? (int) $_GET['category'] : 0;
 $filterDifficulty = strtolower(trim($_GET['difficulty'] ?? ''));
@@ -466,8 +467,69 @@ if (!in_array($filterStatus, ['1', '0'], true)) {
     $filterStatus = '';
 }
 
+$rawPage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT);
+$currentPage = ($rawPage !== false && $rawPage >= 1) ? $rawPage : 1;
+
+/**
+ * Build a pagination URL while preserving active search and filters.
+ */
+function buildQuestionsPageUrl($page, $search, $filterCategory, $filterDifficulty, $filterStatus)
+{
+    $query = ['page' => (int) $page];
+
+    if ($search !== '') {
+        $query['search'] = $search;
+    }
+    if ($filterCategory > 0) {
+        $query['category'] = $filterCategory;
+    }
+    if ($filterDifficulty !== '') {
+        $query['difficulty'] = $filterDifficulty;
+    }
+    if ($filterStatus !== '') {
+        $query['status'] = $filterStatus;
+    }
+
+    return 'questions.php?' . http_build_query($query);
+}
+
 $questions = [];
+$totalQuestions = 0;
+$totalPages = 1;
+
 try {
+    $whereSql = " WHERE 1=1";
+    $params = [];
+
+    if ($search !== '') {
+        $whereSql .= " AND q.question_text LIKE :search";
+        $params[':search'] = '%' . $search . '%';
+    }
+    if ($filterCategory > 0) {
+        $whereSql .= " AND q.category_id = :category_id";
+        $params[':category_id'] = $filterCategory;
+    }
+    if ($filterDifficulty !== '') {
+        $whereSql .= " AND q.difficulty = :difficulty";
+        $params[':difficulty'] = $filterDifficulty;
+    }
+    if ($filterStatus !== '') {
+        $whereSql .= " AND q.is_active = :is_active";
+        $params[':is_active'] = (int) $filterStatus;
+    }
+
+    // 1. Count total matching questions for pagination
+    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM questions q" . $whereSql);
+    $countStmt->execute($params);
+    $totalQuestions = (int) $countStmt->fetchColumn();
+
+    $totalPages = max(1, (int) ceil($totalQuestions / $perPage));
+    if ($currentPage > $totalPages) {
+        $currentPage = $totalPages;
+    }
+    $offset = ($currentPage - 1) * $perPage;
+
+    // 2. Fetch only the current page of questions using LIMIT and OFFSET
     $sql = "SELECT q.id,
                    q.question_text,
                    q.question_type,
@@ -480,31 +542,19 @@ try {
                     WHERE qo.question_id = q.id AND qo.is_correct = 1
                     LIMIT 1) AS correct_option_text
             FROM questions q
-            INNER JOIN categories c ON q.category_id = c.id
-            WHERE 1=1";
-    $params = [];
-
-    if ($search !== '') {
-        $sql .= " AND q.question_text LIKE :search";
-        $params[':search'] = '%' . $search . '%';
-    }
-    if ($filterCategory > 0) {
-        $sql .= " AND q.category_id = :category_id";
-        $params[':category_id'] = $filterCategory;
-    }
-    if ($filterDifficulty !== '') {
-        $sql .= " AND q.difficulty = :difficulty";
-        $params[':difficulty'] = $filterDifficulty;
-    }
-    if ($filterStatus !== '') {
-        $sql .= " AND q.is_active = :is_active";
-        $params[':is_active'] = (int) $filterStatus;
-    }
-
-    $sql .= " ORDER BY q.id DESC";
+            INNER JOIN categories c ON q.category_id = c.id"
+            . $whereSql
+            . " ORDER BY q.id DESC
+                LIMIT :limit OFFSET :offset";
 
     $qListStmt = $pdo->prepare($sql);
-    $qListStmt->execute($params);
+    foreach ($params as $key => $val) {
+        $paramType = is_int($val) ? PDO::PARAM_INT : PDO::PARAM_STR;
+        $qListStmt->bindValue($key, $val, $paramType);
+    }
+    $qListStmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
+    $qListStmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+    $qListStmt->execute();
     $questions = $qListStmt->fetchAll();
 } catch (PDOException $e) {
     error_log("Quizora questions list load failed: " . $e->getMessage());
@@ -794,6 +844,62 @@ try {
 
         .hidden {
             display: none;
+        }
+
+        /* Pagination */
+        .pagination-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            flex-wrap: wrap;
+            margin-top: 1.25rem;
+            padding-top: 1.15rem;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .pagination-info {
+            font-size: 0.88rem;
+            color: var(--text-muted);
+        }
+
+        .pagination-controls {
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+            flex-wrap: wrap;
+        }
+
+        .page-link {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 36px;
+            height: 36px;
+            padding: 0 0.7rem;
+            border-radius: 9px;
+            font-size: 0.86rem;
+            font-weight: 600;
+            border: 1px solid var(--border-color);
+            background: rgba(255, 255, 255, 0.04);
+            color: var(--text-main);
+            transition: background-color var(--transition), border-color var(--transition);
+        }
+
+        .page-link:hover {
+            background: rgba(255, 255, 255, 0.12);
+            border-color: rgba(6, 182, 212, 0.5);
+        }
+
+        .page-link.active {
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            border-color: transparent;
+            color: #ffffff;
+        }
+
+        .page-link.disabled {
+            opacity: 0.4;
+            pointer-events: none;
         }
 
         @media (max-width: 1100px) {
@@ -1148,7 +1254,8 @@ try {
                 <!-- Questions Table -->
                 <section aria-labelledby="questions-table-heading">
                     <div class="dash-section-header">
-                        <h2 id="questions-table-heading">All Questions (<?php echo count($questions); ?>)</h2>
+                        <h2 id="questions-table-heading">All Questions (<?php echo $totalQuestions; ?>)</h2>
+                        <span class="helper-note">Page <?php echo $currentPage; ?> of <?php echo $totalPages; ?></span>
                     </div>
 
                     <div class="panel-card">
@@ -1225,6 +1332,43 @@ try {
                                     </tbody>
                                 </table>
                             </div>
+
+                            <?php if ($totalPages > 1): ?>
+                                <nav class="pagination-bar" aria-label="Questions pagination">
+                                    <p class="pagination-info">
+                                        Showing page <strong><?php echo $currentPage; ?></strong> of <strong><?php echo $totalPages; ?></strong>
+                                        (<?php echo $totalQuestions; ?> total question<?php echo $totalQuestions === 1 ? '' : 's'; ?>)
+                                    </p>
+
+                                    <div class="pagination-controls">
+                                        <?php if ($currentPage > 1): ?>
+                                            <a
+                                                href="<?php echo escape(buildQuestionsPageUrl($currentPage - 1, $search, $filterCategory, $filterDifficulty, $filterStatus)); ?>"
+                                                class="page-link"
+                                            >&larr; Previous</a>
+                                        <?php else: ?>
+                                            <span class="page-link disabled">&larr; Previous</span>
+                                        <?php endif; ?>
+
+                                        <?php for ($p = 1; $p <= $totalPages; $p++): ?>
+                                            <a
+                                                href="<?php echo escape(buildQuestionsPageUrl($p, $search, $filterCategory, $filterDifficulty, $filterStatus)); ?>"
+                                                class="page-link <?php echo ($p === $currentPage) ? 'active' : ''; ?>"
+                                                <?php echo ($p === $currentPage) ? 'aria-current="page"' : ''; ?>
+                                            ><?php echo $p; ?></a>
+                                        <?php endfor; ?>
+
+                                        <?php if ($currentPage < $totalPages): ?>
+                                            <a
+                                                href="<?php echo escape(buildQuestionsPageUrl($currentPage + 1, $search, $filterCategory, $filterDifficulty, $filterStatus)); ?>"
+                                                class="page-link"
+                                            >Next &rarr;</a>
+                                        <?php else: ?>
+                                            <span class="page-link disabled">Next &rarr;</span>
+                                        <?php endif; ?>
+                                    </div>
+                                </nav>
+                            <?php endif; ?>
                         <?php endif; ?>
                     </div>
                 </section>
