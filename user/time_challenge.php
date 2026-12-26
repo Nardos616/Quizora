@@ -34,9 +34,21 @@ if ($hasCategoryParam && (int) $_GET['category_id'] > 0) {
     }
 }
 
-$restartQuery = ($requestedCategoryId > 0) ? '?category_id=' . $requestedCategoryId : '';
+$allowedDifficulties = ['easy', 'medium', 'hard'];
+$hasDifficultyParam = isset($_GET['difficulty']);
+$rawDifficulty = strtolower(trim($_GET['difficulty'] ?? ''));
+$requestedDifficulty = in_array($rawDifficulty, $allowedDifficulties, true) ? $rawDifficulty : '';
 
-// Allow restarting the game session (preserving the selected category)
+$restartParams = [];
+if ($requestedCategoryId > 0) {
+    $restartParams['category_id'] = $requestedCategoryId;
+}
+if ($requestedDifficulty !== '') {
+    $restartParams['difficulty'] = $requestedDifficulty;
+}
+$restartQuery = !empty($restartParams) ? '?' . http_build_query($restartParams) : '';
+
+// Allow restarting the game session (preserving selected filters)
 if (isset($_GET['restart'])) {
     unset($_SESSION['time_challenge_game']);
     redirect('time_challenge.php' . $restartQuery);
@@ -125,11 +137,13 @@ function saveTimeChallengeAnswer(PDO $pdo, int $sessionId, int $questionId, ?int
     return !$alreadySaved;
 }
 
-// Start a new Time Challenge session if none exists or if category changed
+// Start a new Time Challenge session if none exists or if category/difficulty changed
 $categoryChanged = ($hasCategoryParam && isset($_SESSION['time_challenge_game']['category_id'])
     && (int) $_SESSION['time_challenge_game']['category_id'] !== $requestedCategoryId);
+$difficultyChanged = ($hasDifficultyParam && isset($_SESSION['time_challenge_game']['difficulty'])
+    && (string) $_SESSION['time_challenge_game']['difficulty'] !== $requestedDifficulty);
 
-if (!isset($_SESSION['time_challenge_game']) || $categoryChanged) {
+if (!isset($_SESSION['time_challenge_game']) || $categoryChanged || $difficultyChanged) {
     try {
         $sql = "SELECT id
                 FROM questions
@@ -143,6 +157,11 @@ if (!isset($_SESSION['time_challenge_game']) || $categoryChanged) {
         if ($requestedCategoryId > 0) {
             $sql .= " AND category_id = :category_id";
             $params[':category_id'] = $requestedCategoryId;
+        }
+
+        if ($requestedDifficulty !== '') {
+            $sql .= " AND difficulty = :difficulty";
+            $params[':difficulty'] = $requestedDifficulty;
         }
 
         $sql .= " ORDER BY id ASC";
@@ -171,6 +190,7 @@ if (!isset($_SESSION['time_challenge_game']) || $categoryChanged) {
             'session_id' => $dbSessionId,
             'category_id' => $requestedCategoryId,
             'category_name' => $requestedCategoryName,
+            'difficulty' => $requestedDifficulty,
             'question_ids' => $questionIds,
             'current_index' => 0,
             'score' => 0,
@@ -186,6 +206,7 @@ if (!isset($_SESSION['time_challenge_game']) || $categoryChanged) {
             'session_id' => null,
             'category_id' => $requestedCategoryId,
             'category_name' => $requestedCategoryName,
+            'difficulty' => $requestedDifficulty,
             'question_ids' => [],
             'current_index' => 0,
             'score' => 0,
@@ -200,7 +221,16 @@ if (!isset($_SESSION['time_challenge_game']) || $categoryChanged) {
 $game =& $_SESSION['time_challenge_game'];
 $activeCategoryId = (int) ($game['category_id'] ?? 0);
 $activeCategoryName = (string) ($game['category_name'] ?? 'All Categories');
-$restartHref = ($activeCategoryId > 0) ? 'time_challenge.php?restart=1&category_id=' . $activeCategoryId : 'time_challenge.php?restart=1';
+$activeDifficulty = (string) ($game['difficulty'] ?? '');
+$activeDifficultyLabel = ($activeDifficulty !== '') ? ucfirst($activeDifficulty) : 'All Difficulties';
+$restartLinkParams = ['restart' => 1];
+if ($activeCategoryId > 0) {
+    $restartLinkParams['category_id'] = $activeCategoryId;
+}
+if ($activeDifficulty !== '') {
+    $restartLinkParams['difficulty'] = $activeDifficulty;
+}
+$restartHref = 'time_challenge.php?' . http_build_query($restartLinkParams);
 $totalQuestions = count($game['question_ids']);
 $isFinished = ($totalQuestions > 0 && $game['current_index'] >= $totalQuestions);
 
@@ -482,6 +512,9 @@ $maxScore = $totalQuestions * 10;
                         <div class="game-meta">
                             <span class="mode-pill">⏱️ Time Challenge</span>
                             <span class="category-pill"><?php echo escape($activeCategoryName); ?></span>
+                            <?php if ($activeDifficulty !== ''): ?>
+                                <span class="difficulty-badge difficulty-<?php echo escape($activeDifficulty); ?>"><?php echo escape($activeDifficultyLabel); ?></span>
+                            <?php endif; ?>
                             <?php if ($totalQuestions > 0 && !$isFinished): ?>
                                 <span class="timer-pill" id="timerDisplay" aria-live="polite">
                                     <?php echo $remainingSeconds; ?>s
