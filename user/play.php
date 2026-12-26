@@ -26,6 +26,9 @@ try {
 }
 
 $selectedCategoryId = isset($_GET['category_id']) ? (int) $_GET['category_id'] : 0;
+$allowedDifficulties = ['easy', 'medium', 'hard'];
+$rawDifficulty = strtolower(trim($_GET['difficulty'] ?? 'all'));
+$selectedDifficulty = in_array($rawDifficulty, $allowedDifficulties, true) ? $rawDifficulty : 'all';
 
 $gameModes = [
     [
@@ -95,12 +98,26 @@ $gameModes = [
             align-items: center;
             gap: 0.75rem;
             flex-wrap: wrap;
-            min-width: 240px;
+        }
+
+        .filter-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+            min-width: 200px;
+        }
+
+        .filter-label {
+            font-size: 0.76rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.7px;
+            color: var(--text-muted);
         }
 
         .category-select {
             width: 100%;
-            min-width: 240px;
+            min-width: 200px;
             padding: 0.75rem 1rem;
             border-radius: var(--radius-md);
             border: 1px solid var(--border-color);
@@ -126,6 +143,7 @@ $gameModes = [
 
         @media (max-width: 640px) {
             .category-control,
+            .filter-group,
             .category-select {
                 width: 100%;
                 min-width: 0;
@@ -197,27 +215,41 @@ $gameModes = [
                     </div>
                 </section>
 
-                <!-- Category Selection -->
-                <section class="category-panel" aria-label="Select question category">
+                <!-- Category & Difficulty Selection -->
+                <section class="category-panel" aria-label="Filter questions by category and difficulty">
                     <div class="category-info">
-                        <h2>Question Category</h2>
-                        <p id="selectedCategoryLabel">Currently selected: <strong>All Categories</strong></p>
+                        <h2>Game Filters</h2>
+                        <p id="selectedFiltersLabel">
+                            Currently selected: <strong>All Categories</strong> &middot; <strong>All Difficulties</strong>
+                        </p>
                         <?php if ($categoryError !== ''): ?>
                             <p class="category-error"><?php echo escape($categoryError); ?></p>
                         <?php endif; ?>
                     </div>
 
                     <div class="category-control">
-                        <label for="categorySelect" class="sr-only" style="position:absolute;left:-9999px;">Category</label>
-                        <select id="categorySelect" class="category-select" name="category_id">
-                            <option value="0" <?php echo ($selectedCategoryId === 0) ? 'selected' : ''; ?>>All Categories</option>
-                            <?php foreach ($categories as $category): ?>
-                                <?php $catId = (int) $category['id']; ?>
-                                <option value="<?php echo $catId; ?>" <?php echo ($selectedCategoryId === $catId) ? 'selected' : ''; ?>>
-                                    <?php echo escape($category['name']); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
+                        <div class="filter-group">
+                            <label for="categorySelect" class="filter-label">Category</label>
+                            <select id="categorySelect" class="category-select" name="category_id">
+                                <option value="0" <?php echo ($selectedCategoryId === 0) ? 'selected' : ''; ?>>All Categories</option>
+                                <?php foreach ($categories as $category): ?>
+                                    <?php $catId = (int) $category['id']; ?>
+                                    <option value="<?php echo $catId; ?>" <?php echo ($selectedCategoryId === $catId) ? 'selected' : ''; ?>>
+                                        <?php echo escape($category['name']); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+
+                        <div class="filter-group">
+                            <label for="difficultySelect" class="filter-label">Difficulty</label>
+                            <select id="difficultySelect" class="category-select" name="difficulty">
+                                <option value="all" <?php echo ($selectedDifficulty === 'all') ? 'selected' : ''; ?>>All Difficulties</option>
+                                <option value="easy" <?php echo ($selectedDifficulty === 'easy') ? 'selected' : ''; ?>>Easy</option>
+                                <option value="medium" <?php echo ($selectedDifficulty === 'medium') ? 'selected' : ''; ?>>Medium</option>
+                                <option value="hard" <?php echo ($selectedDifficulty === 'hard') ? 'selected' : ''; ?>>Hard</option>
+                            </select>
+                        </div>
                     </div>
                 </section>
 
@@ -227,8 +259,15 @@ $gameModes = [
                         <?php foreach ($gameModes as $mode): ?>
                             <?php
                             $baseHref = $mode['href'];
-                            $linkHref = ($selectedCategoryId > 0)
-                                ? $baseHref . '?category_id=' . $selectedCategoryId
+                            $queryParams = [];
+                            if ($selectedCategoryId > 0) {
+                                $queryParams['category_id'] = $selectedCategoryId;
+                            }
+                            if ($selectedDifficulty !== 'all') {
+                                $queryParams['difficulty'] = $selectedDifficulty;
+                            }
+                            $linkHref = !empty($queryParams)
+                                ? $baseHref . '?' . http_build_query($queryParams)
                                 : $baseHref;
                             ?>
                             <article class="dash-mode-card <?php echo escape($mode['class']); ?>">
@@ -271,32 +310,49 @@ $gameModes = [
         if (sidebarClose) sidebarClose.addEventListener("click", closeSidebar);
         if (sidebarOverlay) sidebarOverlay.addEventListener("click", closeSidebar);
 
-        // Update game mode links whenever the selected category changes
+        // Update game mode links whenever category or difficulty changes
         const categorySelect = document.getElementById("categorySelect");
-        const selectedCategoryLabel = document.getElementById("selectedCategoryLabel");
+        const difficultySelect = document.getElementById("difficultySelect");
+        const selectedFiltersLabel = document.getElementById("selectedFiltersLabel");
         const playModeLinks = document.querySelectorAll(".play-mode-link");
 
         function updateGameLinks() {
             const categoryId = parseInt(categorySelect.value, 10) || 0;
-            const selectedOption = categorySelect.options[categorySelect.selectedIndex];
-            const categoryName = selectedOption ? selectedOption.text : "All Categories";
+            const difficulty = difficultySelect.value || "all";
 
-            selectedCategoryLabel.innerHTML = "";
-            selectedCategoryLabel.appendChild(document.createTextNode("Currently selected: "));
-            const strong = document.createElement("strong");
-            strong.textContent = categoryName;
-            selectedCategoryLabel.appendChild(strong);
+            const catOption = categorySelect.options[categorySelect.selectedIndex];
+            const catName = catOption ? catOption.text : "All Categories";
+            const diffOption = difficultySelect.options[difficultySelect.selectedIndex];
+            const diffName = diffOption ? diffOption.text : "All Difficulties";
+
+            selectedFiltersLabel.innerHTML = "";
+            selectedFiltersLabel.appendChild(document.createTextNode("Currently selected: "));
+            const strongCat = document.createElement("strong");
+            strongCat.textContent = catName;
+            selectedFiltersLabel.appendChild(strongCat);
+            selectedFiltersLabel.appendChild(document.createTextNode(" · "));
+            const strongDiff = document.createElement("strong");
+            strongDiff.textContent = diffName;
+            selectedFiltersLabel.appendChild(strongDiff);
+
+            const params = new URLSearchParams();
+            if (categoryId > 0) {
+                params.set("category_id", String(categoryId));
+            }
+            if (difficulty !== "all") {
+                params.set("difficulty", difficulty);
+            }
+            const queryString = params.toString();
 
             playModeLinks.forEach((link) => {
                 const baseHref = link.getAttribute("data-base-href");
-                link.href = categoryId > 0
-                    ? `${baseHref}?category_id=${encodeURIComponent(categoryId)}`
-                    : baseHref;
+                link.href = queryString ? `${baseHref}?${queryString}` : baseHref;
             });
         }
 
-        if (categorySelect) {
+        if (categorySelect && difficultySelect) {
             categorySelect.addEventListener("change", updateGameLinks);
+            difficultySelect.addEventListener("change", updateGameLinks);
             updateGameLinks();
         }
     </script>
