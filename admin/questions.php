@@ -141,12 +141,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $categoryId = (int) ($_POST['category_id'] ?? 0);
         $questionType = strtolower(trim($_POST['question_type'] ?? 'multiple_choice'));
         $difficulty = strtolower(trim($_POST['difficulty'] ?? 'medium'));
-        $rawOptions = $_POST['options'] ?? [];
+        $rawOptions = (isset($_POST['options']) && is_array($_POST['options'])) ? $_POST['options'] : [];
         $options = [];
         for ($i = 0; $i < 4; $i++) {
-            $options[$i] = trim($rawOptions[$i] ?? '');
+            $options[$i] = trim((string) ($rawOptions[$i] ?? ''));
         }
-        $correctOptionIndex = isset($_POST['correct_option_index']) ? (int) $_POST['correct_option_index'] : -1;
+        $correctOptionIndex = (isset($_POST['correct_option_index']) && ctype_digit((string) $_POST['correct_option_index']))
+            ? (int) $_POST['correct_option_index']
+            : -1;
         $tfAnswer = trim($_POST['tf_answer'] ?? 'True');
         $guessAnswer = trim($_POST['guess_answer'] ?? '');
 
@@ -1277,9 +1279,22 @@ try {
         function updateAddTypeFields() {
             if (!typeSelect) return;
             const val = typeSelect.value;
-            mcFields.classList.toggle("hidden", val !== "multiple_choice");
-            tfFields.classList.toggle("hidden", val !== "true_false");
-            guessFields.classList.toggle("hidden", val !== "guessing");
+            const isMc = val === "multiple_choice";
+            const isTf = val === "true_false";
+            const isGuess = val === "guessing";
+
+            mcFields.classList.toggle("hidden", !isMc);
+            tfFields.classList.toggle("hidden", !isTf);
+            guessFields.classList.toggle("hidden", !isGuess);
+
+            mcFields.querySelectorAll('input[name="options[]"]').forEach((input) => {
+                input.required = isMc;
+            });
+            mcFields.querySelectorAll('input[name="correct_option_index"]').forEach((radio) => {
+                radio.required = isMc;
+            });
+            const guessInput = document.getElementById("add_guess_answer");
+            if (guessInput) guessInput.required = isGuess;
         }
 
         if (typeSelect) {
