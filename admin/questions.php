@@ -462,6 +462,10 @@ $filterDifficulty = strtolower(trim($_GET['difficulty'] ?? ''));
 if (!in_array($filterDifficulty, $allowedDifficulties, true)) {
     $filterDifficulty = '';
 }
+$filterType = strtolower(trim($_GET['type'] ?? ''));
+if (!in_array($filterType, $allowedTypes, true)) {
+    $filterType = '';
+}
 $filterStatus = $_GET['status'] ?? '';
 if (!in_array($filterStatus, ['1', '0'], true)) {
     $filterStatus = '';
@@ -473,7 +477,7 @@ $currentPage = ($rawPage !== false && $rawPage >= 1) ? $rawPage : 1;
 /**
  * Build a pagination URL while preserving active search and filters.
  */
-function buildQuestionsPageUrl($page, $search, $filterCategory, $filterDifficulty, $filterStatus)
+function buildQuestionsPageUrl($page, $search, $filterCategory, $filterDifficulty, $filterType, $filterStatus)
 {
     $query = ['page' => (int) $page];
 
@@ -485,6 +489,9 @@ function buildQuestionsPageUrl($page, $search, $filterCategory, $filterDifficult
     }
     if ($filterDifficulty !== '') {
         $query['difficulty'] = $filterDifficulty;
+    }
+    if ($filterType !== '') {
+        $query['type'] = $filterType;
     }
     if ($filterStatus !== '') {
         $query['status'] = $filterStatus;
@@ -512,6 +519,10 @@ try {
     if ($filterDifficulty !== '') {
         $whereSql .= " AND q.difficulty = :difficulty";
         $params[':difficulty'] = $filterDifficulty;
+    }
+    if ($filterType !== '') {
+        $whereSql .= " AND q.question_type = :question_type";
+        $params[':question_type'] = $filterType;
     }
     if ($filterStatus !== '') {
         $whereSql .= " AND q.is_active = :is_active";
@@ -611,7 +622,7 @@ try {
         /* Filter Bar */
         .filter-bar {
             display: grid;
-            grid-template-columns: 2fr 1fr 1fr 1fr auto;
+            grid-template-columns: 1.8fr 1fr 1fr 1fr 1fr auto;
             gap: 0.85rem;
             align-items: end;
         }
@@ -1236,6 +1247,16 @@ try {
                         </div>
 
                         <div class="field-group">
+                            <label for="filterType">Type</label>
+                            <select id="filterType" name="type" class="field-select">
+                                <option value="">All Types</option>
+                                <option value="multiple_choice" <?php echo ($filterType === 'multiple_choice') ? 'selected' : ''; ?>>Multiple Choice</option>
+                                <option value="true_false" <?php echo ($filterType === 'true_false') ? 'selected' : ''; ?>>True / False</option>
+                                <option value="guessing" <?php echo ($filterType === 'guessing') ? 'selected' : ''; ?>>Guessing</option>
+                            </select>
+                        </div>
+
+                        <div class="field-group">
                             <label for="filterStatus">Status</label>
                             <select id="filterStatus" name="status" class="field-select">
                                 <option value="">All Statuses</option>
@@ -1246,7 +1267,7 @@ try {
 
                         <div class="form-actions">
                             <button type="submit" class="btn btn-primary">Filter</button>
-                            <a href="questions.php" class="btn btn-outline">Reset</a>
+                            <a href="questions.php" class="btn btn-outline">Clear Filters</a>
                         </div>
                     </form>
                 </section>
@@ -1343,7 +1364,7 @@ try {
                                     <div class="pagination-controls">
                                         <?php if ($currentPage > 1): ?>
                                             <a
-                                                href="<?php echo escape(buildQuestionsPageUrl($currentPage - 1, $search, $filterCategory, $filterDifficulty, $filterStatus)); ?>"
+                                                href="<?php echo escape(buildQuestionsPageUrl($currentPage - 1, $search, $filterCategory, $filterDifficulty, $filterType, $filterStatus)); ?>"
                                                 class="page-link"
                                             >&larr; Previous</a>
                                         <?php else: ?>
@@ -1352,7 +1373,7 @@ try {
 
                                         <?php for ($p = 1; $p <= $totalPages; $p++): ?>
                                             <a
-                                                href="<?php echo escape(buildQuestionsPageUrl($p, $search, $filterCategory, $filterDifficulty, $filterStatus)); ?>"
+                                                href="<?php echo escape(buildQuestionsPageUrl($p, $search, $filterCategory, $filterDifficulty, $filterType, $filterStatus)); ?>"
                                                 class="page-link <?php echo ($p === $currentPage) ? 'active' : ''; ?>"
                                                 <?php echo ($p === $currentPage) ? 'aria-current="page"' : ''; ?>
                                             ><?php echo $p; ?></a>
@@ -1360,7 +1381,7 @@ try {
 
                                         <?php if ($currentPage < $totalPages): ?>
                                             <a
-                                                href="<?php echo escape(buildQuestionsPageUrl($currentPage + 1, $search, $filterCategory, $filterDifficulty, $filterStatus)); ?>"
+                                                href="<?php echo escape(buildQuestionsPageUrl($currentPage + 1, $search, $filterCategory, $filterDifficulty, $filterType, $filterStatus)); ?>"
                                                 class="page-link"
                                             >Next &rarr;</a>
                                         <?php else: ?>
