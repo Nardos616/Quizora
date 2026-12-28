@@ -40,3 +40,32 @@ function isAdmin()
 {
     return isLoggedIn() && isset($_SESSION['role']) && $_SESSION['role'] === 'admin';
 }
+
+/**
+ * Record an administrator action in the admin_activity_logs table.
+ */
+function logAdminActivity(PDO $pdo, $action, $description)
+{
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start();
+    }
+
+    if (!isset($_SESSION['user_id'])) {
+        return false;
+    }
+
+    try {
+        $stmt = $pdo->prepare(
+            "INSERT INTO admin_activity_logs (admin_id, action, description)
+             VALUES (:admin_id, :action, :description)"
+        );
+        return $stmt->execute([
+            ':admin_id' => (int) $_SESSION['user_id'],
+            ':action' => (string) $action,
+            ':description' => (string) $description,
+        ]);
+    } catch (PDOException $e) {
+        error_log("Quizora admin activity log failed: " . $e->getMessage());
+        return false;
+    }
+}
