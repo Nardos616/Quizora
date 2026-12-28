@@ -91,6 +91,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ':is_active' => $newStatus,
                     ':id' => $questionId,
                 ]);
+                logAdminActivity(
+                    $pdo,
+                    ($newStatus === 1) ? 'Activate Question' : 'Deactivate Question',
+                    ($newStatus === 1)
+                        ? "Activated question #{$questionId}"
+                        : "Deactivated question #{$questionId}"
+                );
                 $_SESSION['flash_success'] = ($newStatus === 1)
                     ? "Question #{$questionId} has been activated."
                     : "Question #{$questionId} has been deactivated.";
@@ -125,6 +132,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $pdo->commit();
 
+                logAdminActivity($pdo, 'Delete Question', "Deleted question #{$questionId}");
                 $_SESSION['flash_success'] = "Question #{$questionId} was deleted successfully.";
                 redirect('questions.php');
             } catch (PDOException $e) {
@@ -250,6 +258,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $pdo->commit();
 
+                logAdminActivity($pdo, 'Add Question', "Added question #{$newQuestionId}");
                 $_SESSION['flash_success'] = "Question #{$newQuestionId} added successfully!";
                 redirect('questions.php');
             } catch (PDOException $e) {
@@ -399,6 +408,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     $pdo->commit();
 
+                    logAdminActivity($pdo, 'Update Question', "Updated question #{$questionId}");
                     $_SESSION['flash_success'] = "Question #{$questionId} updated successfully!";
                     redirect('questions.php');
                 }
