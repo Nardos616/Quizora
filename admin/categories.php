@@ -72,6 +72,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ':name' => $addName,
                         ':description' => ($addDescription !== '') ? $addDescription : null,
                     ]);
+                    $newCategoryId = (int) $pdo->lastInsertId();
+                    logAdminActivity($pdo, 'Add Category', "Added category #{$newCategoryId} ({$addName})");
 
                     $_SESSION['flash_success'] = "Category \"" . $addName . "\" added successfully!";
                     redirect('categories.php');
@@ -123,6 +125,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ':description' => ($description !== '') ? $description : null,
                         ':id' => $categoryId,
                     ]);
+                    logAdminActivity($pdo, 'Update Category', "Updated category #{$categoryId} ({$name})");
 
                     $_SESSION['flash_success'] = "Category #{$categoryId} updated successfully!";
                     redirect('categories.php');
@@ -151,8 +154,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     redirect('categories.php');
                 }
 
+                $nameStmt = $pdo->prepare("SELECT name FROM categories WHERE id = :id LIMIT 1");
+                $nameStmt->execute([':id' => $categoryId]);
+                $deletedCategoryName = $nameStmt->fetchColumn();
+
+                if ($deletedCategoryName === false) {
+                    $_SESSION['flash_error'] = "Category #{$categoryId} was not found.";
+                    redirect('categories.php');
+                }
+
                 $delStmt = $pdo->prepare("DELETE FROM categories WHERE id = :id");
                 $delStmt->execute([':id' => $categoryId]);
+                logAdminActivity($pdo, 'Delete Category', "Deleted category #{$categoryId} ({$deletedCategoryName})");
 
                 $_SESSION['flash_success'] = "Category #{$categoryId} deleted successfully.";
                 redirect('categories.php');
