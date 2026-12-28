@@ -586,5 +586,6 @@ $registeredDate = !empty($admin['created_at'])
         if (sidebarClose) sidebarClose.addEventListener("click", closeSidebar);
         if (sidebarOverlay) sidebarOverlay.addEventListener("click", closeSidebar);
     </script>
+    <script src="../assets/js/password-toggle.js"></script>
 </body>
 </html>
