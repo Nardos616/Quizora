@@ -235,7 +235,7 @@ function formatAdminGameMode($mode)
                 <section class="welcome-banner">
                     <div>
                         <span class="admin-badge">Admin Panel</span>
-                        <h1>Welcome back, <span><?php echo escape($adminUsername); ?></span>!</h1>
+                        <h1 id="dynamicGreeting" data-username="<?php echo escape($adminUsername); ?>">Welcome back, <span><?php echo escape($adminUsername); ?></span>!</h1>
                         <p>Monitor Quizora activity, players, questions, and game performance in one place.</p>
                     </div>
                 </section>
@@ -334,5 +334,6 @@ function formatAdminGameMode($mode)
         if (sidebarClose) sidebarClose.addEventListener("click", closeSidebar);
         if (sidebarOverlay) sidebarOverlay.addEventListener("click", closeSidebar);
     </script>
+    <script src="../assets/js/greeting.js"></script>
 </body>
 </html>
