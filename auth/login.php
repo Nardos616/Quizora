@@ -44,6 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 // 4. Redirect based on the user's role
                 if ($user['role'] === 'admin') {
+                    logAdminActivity($pdo, 'Admin Login', 'Admin logged into Quizora');
                     redirect('../admin/dashboard.php');
                 } else {
                     redirect('../user/dashboard.php');
