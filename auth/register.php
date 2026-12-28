@@ -216,5 +216,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <a href="../index.php" class="back-home">&larr; Back to Home</a>
         </div>
     </main>
+    <script src="../assets/js/password-toggle.js"></script>
 </body>
 </html>
