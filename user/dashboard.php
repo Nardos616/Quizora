@@ -260,7 +260,7 @@ function formatDashboardGameMode($mode)
                 <section class="welcome-banner">
                     <div>
                         <span class="welcome-badge">Player Dashboard</span>
-                        <h1>Welcome back, <span><?php echo escape($username); ?></span>!</h1>
+                        <h1 id="dynamicGreeting" data-username="<?php echo escape($username); ?>">Welcome back, <span><?php echo escape($username); ?></span>!</h1>
                         <p>Ready for your next quiz challenge? Pick a mode below and sharpen your skills.</p>
                     </div>
                     <a href="play.php" class="btn btn-primary">Explore Modes</a>
@@ -392,5 +392,6 @@ function formatDashboardGameMode($mode)
         if (sidebarClose) sidebarClose.addEventListener("click", closeSidebar);
         if (sidebarOverlay) sidebarOverlay.addEventListener("click", closeSidebar);
     </script>
+    <script src="../assets/js/greeting.js"></script>
 </body>
 </html>
