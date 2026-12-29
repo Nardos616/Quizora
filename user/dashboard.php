@@ -109,27 +109,27 @@ $gameModes = [
         "icon" => "⏱️",
         "class" => "mode-time",
         "description" => "Beat the clock by answering as many questions as possible before time runs out.",
-        "href" => "play.php",
-        "cta" => "Coming Soon",
-        "btnClass" => "btn-outline"
+        "href" => "time_challenge.php",
+        "cta" => "Play Now",
+        "btnClass" => "btn-primary"
     ],
     [
         "title" => "Survival Mode",
         "icon" => "🔥",
         "class" => "mode-survival",
         "description" => "Keep your streak alive! Stay sharp and see how long you can last.",
-        "href" => "play.php",
-        "cta" => "Coming Soon",
-        "btnClass" => "btn-outline"
+        "href" => "survival.php",
+        "cta" => "Play Now",
+        "btnClass" => "btn-primary"
     ],
     [
         "title" => "Random Mix",
         "icon" => "🎲",
         "class" => "mode-random",
         "description" => "Jump into a surprise mix of categories, difficulties, and question types.",
-        "href" => "play.php",
-        "cta" => "Coming Soon",
-        "btnClass" => "btn-outline"
+        "href" => "random_mix.php",
+        "cta" => "Play Now",
+        "btnClass" => "btn-primary"
     ]
 ];
 
