@@ -81,9 +81,8 @@ $features = [
                     <li><a href="#about">About</a></li>
                 </ul>
                 <div class="nav-actions">
-                    <!-- Placeholder links until auth pages are implemented -->
-                    <a href="#home" class="btn btn-outline">Login</a>
-                    <a href="#home" class="btn btn-primary">Register</a>
+                    <a href="auth/login.php" class="btn btn-outline">Login</a>
+                    <a href="auth/register.php" class="btn btn-primary">Register</a>
                 </div>
             </nav>
         </div>
