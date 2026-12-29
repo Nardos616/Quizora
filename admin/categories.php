@@ -462,13 +462,17 @@ try {
                     <span class="sidebar-icon">🗂️</span>
                     <span>Manage Categories</span>
                 </a>
-                <a href="#" class="sidebar-link">
+                <a href="users.php" class="sidebar-link">
                     <span class="sidebar-icon">👥</span>
                     <span>Manage Users</span>
                 </a>
-                <a href="#" class="sidebar-link">
+                <a href="statistics.php" class="sidebar-link">
                     <span class="sidebar-icon">📈</span>
                     <span>Game Statistics</span>
+                </a>
+                <a href="profile.php" class="sidebar-link">
+                    <span class="sidebar-icon">👤</span>
+                    <span>My Profile</span>
                 </a>
                 <a href="../auth/logout.php" class="sidebar-link logout">
                     <span class="sidebar-icon">🚪</span>
