@@ -14,8 +14,33 @@ $username = $_SESSION['username'] ?? 'Player';
 $totalCompletedGames = 0;
 $highestScore = 0;
 $averageScore = 0.0;
+$loginStreak = 0;
 $recentGames = [];
 $dbError = "";
+
+try {
+    // Load the user's current login streak (isolated so stats still load if migration isn't run yet)
+    $streakStmt = $pdo->prepare("SELECT login_streak FROM users WHERE id = :user_id LIMIT 1");
+    $streakStmt->execute([':user_id' => $userId]);
+    $loginStreak = (int) $streakStmt->fetchColumn();
+} catch (PDOException $e) {
+    error_log("Quizora streak load failed: " . $e->getMessage());
+}
+
+// Determine an encouraging message for the current streak
+if ($loginStreak >= 30) {
+    $streakMessage = "Legendary dedication! A full month of daily logins!";
+} elseif ($loginStreak >= 14) {
+    $streakMessage = "Two-week milestone reached! You're unstoppable!";
+} elseif ($loginStreak >= 7) {
+    $streakMessage = "7-day milestone unlocked! Keep the momentum alive!";
+} elseif ($loginStreak >= 3) {
+    $streakMessage = "Awesome consistency! You're building a strong habit!";
+} elseif ($loginStreak >= 1) {
+    $streakMessage = "Great start! Log in again tomorrow to keep your streak going!";
+} else {
+    $streakMessage = "Log in daily to build your Quizora streak!";
+}
 
 try {
     // Load summary statistics from completed game sessions
@@ -303,6 +328,75 @@ $quoteOfTheDay = $motivationalQuotes[array_rand($motivationalQuotes)];
                 font-size: 0.96rem;
             }
         }
+
+        /* Daily Login Streak Card */
+        .streak-card {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1.25rem;
+            flex-wrap: wrap;
+            background:
+                radial-gradient(circle at 12% 50%, rgba(249, 115, 22, 0.2), transparent 55%),
+                var(--bg-card);
+            border: 1px solid rgba(249, 115, 22, 0.35);
+            border-radius: var(--radius-lg);
+            padding: 1.35rem 1.75rem;
+        }
+
+        .streak-main {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .streak-icon {
+            width: 52px;
+            height: 52px;
+            flex-shrink: 0;
+            border-radius: 14px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.65rem;
+            background: rgba(249, 115, 22, 0.18);
+            border: 1px solid rgba(251, 146, 60, 0.45);
+        }
+
+        .streak-title {
+            font-size: 1.3rem;
+            font-weight: 800;
+            color: #fdba74;
+            line-height: 1.2;
+        }
+
+        .streak-message {
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            margin-top: 0.25rem;
+        }
+
+        .streak-badge {
+            padding: 0.35rem 0.9rem;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            background: rgba(249, 115, 22, 0.16);
+            border: 1px solid rgba(251, 146, 60, 0.42);
+            color: #fed7aa;
+        }
+
+        @media (max-width: 600px) {
+            .streak-card {
+                padding: 1.2rem;
+            }
+
+            .streak-title {
+                font-size: 1.15rem;
+            }
+        }
     </style>
 </head>
 <body>
@@ -368,6 +462,24 @@ $quoteOfTheDay = $motivationalQuotes[array_rand($motivationalQuotes)];
                         <p>Ready for your next quiz challenge? Pick a mode below and sharpen your skills.</p>
                     </div>
                     <a href="play.php" class="btn btn-primary">Explore Modes</a>
+                </section>
+
+                <!-- Daily Login Streak Card -->
+                <section class="streak-card" aria-label="Daily login streak">
+                    <div class="streak-main">
+                        <div class="streak-icon" aria-hidden="true">🔥</div>
+                        <div>
+                            <h2 class="streak-title">
+                                <?php echo $loginStreak; ?> Day Streak!
+                            </h2>
+                            <p class="streak-message"><?php echo escape($streakMessage); ?></p>
+                        </div>
+                    </div>
+                    <?php if ($loginStreak >= 3): ?>
+                        <span class="streak-badge">Milestone Active</span>
+                    <?php else: ?>
+                        <span class="streak-badge">Daily Streak</span>
+                    <?php endif; ?>
                 </section>
 
                 <!-- Random Quote of the Day -->
