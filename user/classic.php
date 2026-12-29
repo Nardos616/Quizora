@@ -393,11 +393,15 @@ $maxScore = $totalQuestions * 10;
                     <span class="sidebar-icon">🎮</span>
                     <span>Play Games</span>
                 </a>
-                <a href="#" class="sidebar-link">
+                <a href="history.php" class="sidebar-link">
+                    <span class="sidebar-icon">🕒</span>
+                    <span>Game History</span>
+                </a>
+                <a href="leaderboard.php" class="sidebar-link">
                     <span class="sidebar-icon">🏆</span>
                     <span>Leaderboard</span>
                 </a>
-                <a href="#" class="sidebar-link">
+                <a href="profile.php" class="sidebar-link">
                     <span class="sidebar-icon">👤</span>
                     <span>My Profile</span>
                 </a>
