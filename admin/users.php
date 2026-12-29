@@ -346,7 +346,7 @@ try {
         }
 
         .btn-xs {
-            padding: 0.36rem 0.72rem;
+            padding: 0.4rem 0.78rem;
             font-size: 0.78rem;
             border-radius: 8px;
             font-weight: 600;
@@ -354,16 +354,22 @@ try {
             border: 1px solid var(--border-color);
             background: rgba(255, 255, 255, 0.05);
             color: var(--text-main);
-            transition: background-color var(--transition), border-color var(--transition);
+            transition: background-color var(--transition), border-color var(--transition), transform var(--transition);
         }
 
         .btn-xs:hover {
             background: rgba(255, 255, 255, 0.12);
+            transform: translateY(-1px);
         }
 
         .btn-xs-save {
             border-color: rgba(6, 182, 212, 0.45);
             color: #67e8f9;
+        }
+
+        .btn-xs-save:hover {
+            background: rgba(6, 182, 212, 0.18);
+            border-color: rgba(6, 182, 212, 0.65);
         }
 
         .btn-xs-delete {
@@ -373,6 +379,19 @@ try {
 
         .btn-xs-delete:hover {
             background: rgba(239, 68, 68, 0.18);
+            border-color: rgba(239, 68, 68, 0.65);
+        }
+
+        .games-count-pill {
+            display: inline-block;
+            padding: 0.18rem 0.65rem;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
         }
 
         .protected-note {
@@ -516,6 +535,11 @@ try {
                                 <div class="empty-state-icon">👥</div>
                                 <h3>No users found</h3>
                                 <p>Try clearing your search or role filter to view all registered accounts.</p>
+                                <?php if ($search !== '' || $filterRole !== ''): ?>
+                                    <div style="margin-top: 1.25rem;">
+                                        <a href="users.php" class="btn btn-outline">Clear Filters</a>
+                                    </div>
+                                <?php endif; ?>
                             </div>
                         <?php else: ?>
                             <div class="u-table-wrap">
@@ -526,6 +550,7 @@ try {
                                             <th>Username</th>
                                             <th>Email</th>
                                             <th>Role</th>
+                                            <th>Games</th>
                                             <th>Registered</th>
                                             <th>Actions</th>
                                         </tr>
@@ -557,6 +582,9 @@ try {
                                                     <span class="role-pill <?php echo escape($roleClass); ?>">
                                                         <?php echo escape(ucfirst($u['role'])); ?>
                                                     </span>
+                                                </td>
+                                                <td>
+                                                    <span class="games-count-pill"><?php echo $gamesCount; ?></span>
                                                 </td>
                                                 <td><?php echo escape($registered); ?></td>
                                                 <td>
