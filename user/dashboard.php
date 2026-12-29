@@ -112,6 +112,27 @@ function formatDashboardGameMode($mode)
 {
     return ucwords(str_replace(['_', '-'], ' ', (string) $mode));
 }
+
+// Motivational quotes for the Quote of the Day card (no database or API)
+$motivationalQuotes = [
+    ["text" => "Small progress each day adds up to big results.", "author" => "Satya Nani"],
+    ["text" => "The expert in anything was once a beginner.", "author" => "Helen Hayes"],
+    ["text" => "It always seems impossible until it's done.", "author" => "Nelson Mandela"],
+    ["text" => "Success is the sum of small efforts repeated day in and day out.", "author" => "Robert Collier"],
+    ["text" => "Knowledge is power. Information is liberating.", "author" => "Kofi Annan"],
+    ["text" => "Stay curious, keep learning, and never stop growing.", "author" => "Quizora"],
+    ["text" => "Every mistake is a lesson waiting to level you up.", "author" => "Quizora"],
+    ["text" => "Believe you can and you're halfway there.", "author" => "Theodore Roosevelt"],
+    ["text" => "The only way to do great work is to love what you do.", "author" => "Steve Jobs"],
+    ["text" => "Don't watch the clock; do what it does. Keep going.", "author" => "Sam Levenson"],
+    ["text" => "Your mind is a muscle — challenge it every day.", "author" => "Quizora"],
+    ["text" => "Learning never exhausts the mind.", "author" => "Leonardo da Vinci"],
+    ["text" => "Start where you are. Use what you have. Do what you can.", "author" => "Arthur Ashe"],
+    ["text" => "Great things never come from comfort zones.", "author" => "Roy T. Bennett"],
+    ["text" => "Push yourself, because no one else is going to do it for you.", "author" => "Quizora"],
+    ["text" => "A sharp mind turns every challenge into an opportunity.", "author" => "Quizora"],
+];
+$quoteOfTheDay = $motivationalQuotes[array_rand($motivationalQuotes)];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -199,6 +220,89 @@ function formatDashboardGameMode($mode)
         .section-link:hover {
             text-decoration: underline;
         }
+
+        /* Quote of the Day Card */
+        .quote-card {
+            position: relative;
+            background: linear-gradient(135deg, rgba(124, 58, 237, 0.14), rgba(6, 182, 212, 0.08)), var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 1.5rem 1.75rem 1.5rem 2rem;
+            overflow: hidden;
+            display: flex;
+            align-items: flex-start;
+            gap: 1.15rem;
+            animation: quoteFadeIn 0.6s ease both;
+        }
+
+        .quote-card::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            width: 4px;
+            background: linear-gradient(180deg, var(--accent-primary), var(--accent-secondary));
+        }
+
+        .quote-icon {
+            width: 44px;
+            height: 44px;
+            flex-shrink: 0;
+            border-radius: 12px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.35rem;
+            background: rgba(124, 58, 237, 0.2);
+            border: 1px solid rgba(167, 139, 250, 0.35);
+        }
+
+        .quote-label {
+            display: inline-block;
+            font-size: 0.74rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1.1px;
+            color: var(--accent-secondary);
+            margin-bottom: 0.4rem;
+        }
+
+        .quote-text {
+            font-size: 1.05rem;
+            font-weight: 600;
+            line-height: 1.5;
+            color: var(--text-main);
+            margin-bottom: 0.4rem;
+        }
+
+        .quote-author {
+            font-size: 0.88rem;
+            color: var(--text-muted);
+            font-style: italic;
+        }
+
+        @keyframes quoteFadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(12px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @media (max-width: 600px) {
+            .quote-card {
+                padding: 1.25rem 1.25rem 1.25rem 1.5rem;
+                gap: 0.9rem;
+            }
+
+            .quote-text {
+                font-size: 0.96rem;
+            }
+        }
     </style>
 </head>
 <body>
@@ -264,6 +368,16 @@ function formatDashboardGameMode($mode)
                         <p>Ready for your next quiz challenge? Pick a mode below and sharpen your skills.</p>
                     </div>
                     <a href="play.php" class="btn btn-primary">Explore Modes</a>
+                </section>
+
+                <!-- Random Quote of the Day -->
+                <section class="quote-card" aria-label="Quote of the day">
+                    <div class="quote-icon" aria-hidden="true">💡</div>
+                    <div>
+                        <span class="quote-label">Quote of the Day</span>
+                        <blockquote class="quote-text">&ldquo;<?php echo escape($quoteOfTheDay['text']); ?>&rdquo;</blockquote>
+                        <p class="quote-author">&mdash; <?php echo escape($quoteOfTheDay['author']); ?></p>
+                    </div>
                 </section>
 
                 <?php if ($dbError !== ''): ?>
