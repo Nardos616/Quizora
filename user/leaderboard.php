@@ -178,7 +178,7 @@ try {
                     <span class="sidebar-icon">🏆</span>
                     <span>Leaderboard</span>
                 </a>
-                <a href="#" class="sidebar-link">
+                <a href="profile.php" class="sidebar-link">
                     <span class="sidebar-icon">👤</span>
                     <span>My Profile</span>
                 </a>
