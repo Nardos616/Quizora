@@ -42,6 +42,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['username'] = $user['username'];
                 $_SESSION['role'] = $user['role'];
 
+                // Update daily login streak for the user
+                $_SESSION['login_streak'] = updateLoginStreak($pdo, (int) $user['id']);
+
                 // 4. Redirect based on the user's role
                 if ($user['role'] === 'admin') {
                     logAdminActivity($pdo, 'Admin Login', 'Admin logged into Quizora');
