@@ -510,6 +510,35 @@ function buildQuestionsPageUrl($page, $search, $filterCategory, $filterDifficult
     return 'questions.php?' . http_build_query($query);
 }
 
+$questionSummary = [
+    'total' => 0,
+    'easy' => 0,
+    'medium' => 0,
+    'hard' => 0,
+];
+
+try {
+    $summaryStmt = $pdo->prepare(
+        "SELECT COUNT(*) AS total_count,
+                COALESCE(SUM(CASE WHEN difficulty = 'easy' THEN 1 ELSE 0 END), 0) AS easy_count,
+                COALESCE(SUM(CASE WHEN difficulty = 'medium' THEN 1 ELSE 0 END), 0) AS medium_count,
+                COALESCE(SUM(CASE WHEN difficulty = 'hard' THEN 1 ELSE 0 END), 0) AS hard_count
+         FROM questions"
+    );
+    $summaryStmt->execute();
+    $summaryRow = $summaryStmt->fetch();
+    if ($summaryRow) {
+        $questionSummary = [
+            'total' => (int) $summaryRow['total_count'],
+            'easy' => (int) $summaryRow['easy_count'],
+            'medium' => (int) $summaryRow['medium_count'],
+            'hard' => (int) $summaryRow['hard_count'],
+        ];
+    }
+} catch (PDOException $e) {
+    error_log("Quizora question summary load failed: " . $e->getMessage());
+}
+
 $questions = [];
 $totalQuestions = 0;
 $totalPages = 1;
@@ -627,6 +656,29 @@ try {
             background: rgba(16, 185, 129, 0.14);
             border: 1px solid rgba(16, 185, 129, 0.45);
             color: #6ee7b7;
+        }
+
+        /* Compact Question Statistics Summary */
+        .q-stats-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 1rem;
+        }
+
+        .q-stats-grid .stat-card {
+            padding: 1.1rem 1.25rem;
+        }
+
+        @media (max-width: 1024px) {
+            .q-stats-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @media (max-width: 560px) {
+            .q-stats-grid {
+                grid-template-columns: 1fr;
+            }
         }
 
         /* Filter Bar */
@@ -1218,6 +1270,41 @@ try {
                         </form>
                     </section>
                 <?php endif; ?>
+
+                <!-- Question Statistics Summary -->
+                <section class="q-stats-grid" aria-label="Question statistics summary">
+                    <article class="stat-card">
+                        <div class="stat-icon">❓</div>
+                        <div>
+                            <p class="stat-label">Total Questions</p>
+                            <p class="stat-value"><?php echo $questionSummary['total']; ?></p>
+                        </div>
+                    </article>
+
+                    <article class="stat-card">
+                        <div class="stat-icon">🟢</div>
+                        <div>
+                            <p class="stat-label">Easy</p>
+                            <p class="stat-value"><?php echo $questionSummary['easy']; ?></p>
+                        </div>
+                    </article>
+
+                    <article class="stat-card">
+                        <div class="stat-icon">🟡</div>
+                        <div>
+                            <p class="stat-label">Medium</p>
+                            <p class="stat-value"><?php echo $questionSummary['medium']; ?></p>
+                        </div>
+                    </article>
+
+                    <article class="stat-card">
+                        <div class="stat-icon">🔴</div>
+                        <div>
+                            <p class="stat-label">Hard</p>
+                            <p class="stat-value"><?php echo $questionSummary['hard']; ?></p>
+                        </div>
+                    </article>
+                </section>
 
                 <!-- Search & Filters -->
                 <section class="panel-card" aria-label="Search and filter questions">
