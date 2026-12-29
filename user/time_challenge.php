@@ -406,9 +406,16 @@ $maxScore = $totalQuestions * 10;
         }
 
         .timer-pill.danger {
-            background: rgba(239, 68, 68, 0.2);
-            border-color: rgba(239, 68, 68, 0.55);
+            background: rgba(239, 68, 68, 0.22);
+            border-color: rgba(239, 68, 68, 0.6);
             color: #fca5a5;
+            box-shadow: 0 0 14px rgba(239, 68, 68, 0.35);
+            animation: timerPulse 0.9s ease-in-out infinite;
+        }
+
+        @keyframes timerPulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
         }
 
         .timer-track {
