@@ -14,6 +14,9 @@ $username = $_SESSION['username'] ?? 'Player';
 $totalCompletedGames = 0;
 $highestScore = 0;
 $averageScore = 0.0;
+$totalCategories = 0;
+$categoriesWithCounts = [];
+$performanceStats = [];
 $loginStreak = 0;
 $recentGames = [];
 $dbError = "";
@@ -71,6 +74,36 @@ try {
     );
     $recentStmt->execute([':user_id' => $userId]);
     $recentGames = $recentStmt->fetchAll();
+
+    // Load available categories with active question counts
+    $catStmt = $pdo->prepare(
+        "SELECT c.id,
+                c.name,
+                c.description,
+                COUNT(q.id) AS active_questions
+         FROM categories c
+         LEFT JOIN questions q ON q.category_id = c.id AND q.is_active = 1
+         GROUP BY c.id, c.name, c.description
+         ORDER BY c.name ASC"
+    );
+    $catStmt->execute();
+    $categoriesWithCounts = $catStmt->fetchAll();
+    $totalCategories = count($categoriesWithCounts);
+
+    // Load personal performance breakdown by game mode
+    $perfStmt = $pdo->prepare(
+        "SELECT game_mode,
+                COUNT(*) AS games_count,
+                COALESCE(AVG(score), 0) AS avg_score,
+                COALESCE(MAX(score), 0) AS best_score
+         FROM game_sessions
+         WHERE user_id = :user_id
+           AND completed_at IS NOT NULL
+         GROUP BY game_mode
+         ORDER BY avg_score DESC"
+    );
+    $perfStmt->execute([':user_id' => $userId]);
+    $performanceStats = $perfStmt->fetchAll();
 } catch (PDOException $e) {
     error_log("Quizora dashboard load failed: " . $e->getMessage());
     $dbError = "Unable to load your latest game statistics right now.";
@@ -83,16 +116,37 @@ $summaryStats = [
         "icon" => "🎮"
     ],
     [
-        "label" => "Highest Score",
+        "label" => "Average Score",
+        "value" => $totalCompletedGames > 0 ? number_format($averageScore, 1) : "0",
+        "icon" => "📈"
+    ],
+    [
+        "label" => "Best Score",
         "value" => (string) $highestScore,
         "icon" => "🏆"
     ],
     [
-        "label" => "Average Score",
-        "value" => $totalCompletedGames > 0 ? number_format($averageScore, 1) : "0",
-        "icon" => "📈"
+        "label" => "Quiz Categories",
+        "value" => (string) $totalCategories,
+        "icon" => "🗂️"
     ]
 ];
+
+$maxPerfScore = 0.0;
+foreach ($performanceStats as $pRow) {
+    if ((float) $pRow['avg_score'] > $maxPerfScore) {
+        $maxPerfScore = (float) $pRow['avg_score'];
+    }
+}
+
+$perfBarColors = [
+    'classic' => 'linear-gradient(90deg, #7c3aed, #a78bfa)',
+    'time_challenge' => 'linear-gradient(90deg, #06b6d4, #22d3ee)',
+    'survival' => 'linear-gradient(90deg, #ec4899, #f472b6)',
+    'random_mix' => 'linear-gradient(90deg, #f59e0b, #fbbf24)',
+];
+
+$currentDateLabel = date('l, F j, Y');
 
 $gameModes = [
     [
@@ -397,6 +451,144 @@ $quoteOfTheDay = $motivationalQuotes[array_rand($motivationalQuotes)];
                 font-size: 1.15rem;
             }
         }
+
+        /* 4-Column Overview Grid */
+        .stats-grid-4 {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 1.15rem;
+        }
+
+        .welcome-date {
+            display: inline-block;
+            margin-top: 0.55rem;
+            font-size: 0.84rem;
+            font-weight: 600;
+            color: var(--accent-secondary);
+        }
+
+        /* Quick Actions */
+        .quick-actions {
+            display: flex;
+            align-items: center;
+            gap: 0.8rem;
+            flex-wrap: wrap;
+        }
+
+        /* Quiz Categories Grid */
+        .categories-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 1.15rem;
+        }
+
+        .category-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 1.25rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+            transition: transform var(--transition), border-color var(--transition), box-shadow var(--transition);
+        }
+
+        .category-card:hover {
+            transform: translateY(-4px);
+            border-color: rgba(6, 182, 212, 0.55);
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.3);
+        }
+
+        .category-card-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+        }
+
+        .category-card h3 {
+            font-size: 1.02rem;
+            font-weight: 700;
+            color: var(--text-main);
+        }
+
+        .category-count {
+            font-size: 0.74rem;
+            font-weight: 700;
+            padding: 0.2rem 0.6rem;
+            border-radius: 999px;
+            white-space: nowrap;
+            background: rgba(6, 182, 212, 0.14);
+            border: 1px solid rgba(6, 182, 212, 0.38);
+            color: #67e8f9;
+        }
+
+        .category-card p {
+            font-size: 0.86rem;
+            color: var(--text-muted);
+            line-height: 1.4;
+        }
+
+        /* Performance Overview Chart */
+        .perf-list {
+            display: flex;
+            flex-direction: column;
+            gap: 1.1rem;
+        }
+
+        .perf-row-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            margin-bottom: 0.45rem;
+            font-size: 0.92rem;
+            flex-wrap: wrap;
+        }
+
+        .perf-mode-name {
+            font-weight: 700;
+            color: var(--text-main);
+        }
+
+        .perf-mode-meta {
+            font-size: 0.84rem;
+            color: var(--text-muted);
+        }
+
+        .perf-track {
+            width: 100%;
+            height: 18px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid var(--border-color);
+            overflow: hidden;
+        }
+
+        .perf-fill {
+            height: 100%;
+            border-radius: 999px;
+            min-width: 8px;
+            transition: width 0.5s ease;
+        }
+
+        @media (max-width: 1100px) {
+            .stats-grid-4,
+            .categories-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @media (max-width: 600px) {
+            .stats-grid-4,
+            .categories-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .quick-actions .btn {
+                flex: 1 1 140px;
+            }
+        }
     </style>
 </head>
 <body>
@@ -459,9 +651,18 @@ $quoteOfTheDay = $motivationalQuotes[array_rand($motivationalQuotes)];
                     <div>
                         <span class="welcome-badge">Player Dashboard</span>
                         <h1 id="dynamicGreeting" data-username="<?php echo escape($username); ?>">Welcome back, <span><?php echo escape($username); ?></span>!</h1>
-                        <p>Ready for your next quiz challenge? Pick a mode below and sharpen your skills.</p>
+                        <p>Ready for your next quiz challenge? Pick a mode or category below and sharpen your skills.</p>
+                        <span class="welcome-date">📅 <?php echo escape($currentDateLabel); ?></span>
                     </div>
                     <a href="play.php" class="btn btn-primary">Explore Modes</a>
+                </section>
+
+                <!-- Quick Actions -->
+                <section class="quick-actions" aria-label="Quick actions">
+                    <a href="classic.php" class="btn btn-primary">🎯 Start Quiz</a>
+                    <a href="#quiz-categories" class="btn btn-outline">🗂️ Explore Categories</a>
+                    <a href="history.php" class="btn btn-outline">🕒 Quiz History</a>
+                    <a href="leaderboard.php" class="btn btn-outline">🏆 Leaderboard</a>
                 </section>
 
                 <!-- Daily Login Streak Card -->
@@ -504,7 +705,7 @@ $quoteOfTheDay = $motivationalQuotes[array_rand($motivationalQuotes)];
                         <h2 id="stats-heading">Your Overview</h2>
                     </div>
 
-                    <div class="stats-grid">
+                    <div class="stats-grid-4">
                         <?php foreach ($summaryStats as $stat): ?>
                             <article class="stat-card">
                                 <div class="stat-icon"><?php echo $stat['icon']; ?></div>
@@ -514,6 +715,81 @@ $quoteOfTheDay = $motivationalQuotes[array_rand($motivationalQuotes)];
                                 </div>
                             </article>
                         <?php endforeach; ?>
+                    </div>
+                </section>
+
+                <!-- Quiz Categories Section -->
+                <section id="quiz-categories" aria-labelledby="categories-heading">
+                    <div class="dash-section-header">
+                        <h2 id="categories-heading">Quiz Categories</h2>
+                        <a href="play.php" class="section-link">Filter &amp; Play &rarr;</a>
+                    </div>
+
+                    <?php if (empty($categoriesWithCounts)): ?>
+                        <div class="panel-card">
+                            <div class="empty-state">
+                                <div class="empty-state-icon">🗂️</div>
+                                <h3>No categories available yet</h3>
+                                <p>Quiz categories will appear here once they are added by an administrator.</p>
+                            </div>
+                        </div>
+                    <?php else: ?>
+                        <div class="categories-grid">
+                            <?php foreach ($categoriesWithCounts as $cat): ?>
+                                <?php $qCount = (int) $cat['active_questions']; ?>
+                                <a href="play.php?category_id=<?php echo (int) $cat['id']; ?>" class="category-card">
+                                    <div class="category-card-top">
+                                        <h3><?php echo escape($cat['name']); ?></h3>
+                                        <span class="category-count"><?php echo $qCount; ?> Q<?php echo $qCount === 1 ? '' : 's'; ?></span>
+                                    </div>
+                                    <p><?php echo escape(!empty($cat['description']) ? $cat['description'] : 'Test your knowledge in ' . $cat['name'] . '.'); ?></p>
+                                </a>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+                </section>
+
+                <!-- Performance Overview Section -->
+                <section aria-labelledby="perf-heading">
+                    <div class="dash-section-header">
+                        <h2 id="perf-heading">Performance Overview</h2>
+                    </div>
+
+                    <div class="panel-card">
+                        <?php if (empty($performanceStats)): ?>
+                            <div class="empty-state">
+                                <div class="empty-state-icon">📊</div>
+                                <h3>Not enough data yet</h3>
+                                <p>Complete your first quiz to unlock your personal performance breakdown across game modes.</p>
+                                <div style="margin-top: 1.35rem;">
+                                    <a href="classic.php" class="btn btn-primary">Start Your First Quiz</a>
+                                </div>
+                            </div>
+                        <?php else: ?>
+                            <div class="perf-list" role="img" aria-label="Average score by game mode">
+                                <?php foreach ($performanceStats as $row): ?>
+                                    <?php
+                                    $modeKey = strtolower((string) $row['game_mode']);
+                                    $avgVal = (float) $row['avg_score'];
+                                    $barWidth = ($maxPerfScore > 0) ? round(($avgVal / $maxPerfScore) * 100) : 0;
+                                    $barColor = $perfBarColors[$modeKey] ?? 'linear-gradient(90deg, #7c3aed, #06b6d4)';
+                                    ?>
+                                    <div>
+                                        <div class="perf-row-head">
+                                            <span class="perf-mode-name"><?php echo escape(formatDashboardGameMode($modeKey)); ?></span>
+                                            <span class="perf-mode-meta">
+                                                Avg: <strong><?php echo number_format($avgVal, 1); ?></strong>
+                                                &middot; Best: <?php echo (int) $row['best_score']; ?>
+                                                &middot; <?php echo (int) $row['games_count']; ?> game<?php echo ((int) $row['games_count'] === 1) ? '' : 's'; ?>
+                                            </span>
+                                        </div>
+                                        <div class="perf-track">
+                                            <div class="perf-fill" style="width: <?php echo $barWidth; ?>%; background: <?php echo escape($barColor); ?>;"></div>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
                     </div>
                 </section>
 
